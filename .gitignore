@@ -103,5 +103,6 @@ coverage/
 # yarn.lock
 # pnpm-lock.yaml
 .vibe-station/
+.vibekit/
 .opencode/
 .playwright-mcp/
