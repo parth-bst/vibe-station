@@ -689,6 +689,13 @@ pub trait AgentPlugin: Send + Sync {
         false
     }
 
+    /// Whether `stored` is allowed given a catalog from [`Self::list_models`].
+    /// Default: exact string membership. Plugins that encode extra fields in the
+    /// model string (e.g. `[effort=…]` beside a known base id) override this.
+    fn model_allowed_in_catalog(&self, stored: &str, catalog: &[String]) -> bool {
+        catalog.iter().any(|m| m == stored)
+    }
+
     /// Map a starter-bundle model name (e.g. `"fable"`) onto an id from this
     /// CLI's LIVE model list, or `None` if the account has no such model.
     /// Default: exact membership. A plugin whose live ids are versioned

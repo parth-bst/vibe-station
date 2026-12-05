@@ -53,6 +53,7 @@ pub fn cli_id_to_provider(id: CliId) -> NormalizedEventProvider {
         CliId::Codex => NormalizedEventProvider::Codex,
         CliId::Pi => NormalizedEventProvider::Pi,
         CliId::Omp => NormalizedEventProvider::Omp,
+        CliId::Grok => NormalizedEventProvider::Grok,
     }
 }
 
@@ -65,6 +66,7 @@ fn provider_to_cli_id(p: NormalizedEventProvider) -> CliId {
         NormalizedEventProvider::Codex => CliId::Codex,
         NormalizedEventProvider::Pi => CliId::Pi,
         NormalizedEventProvider::Omp => CliId::Omp,
+        NormalizedEventProvider::Grok => CliId::Grok,
     }
 }
 

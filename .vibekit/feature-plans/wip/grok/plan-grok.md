@@ -289,6 +289,11 @@ AgentPlugin methods GrokPlugin must define (no default on the trait):
 fn split_effort(model: &str) -> (String, Option<String>) { /* grok/acp.rs */ }
 ```
 
+- **Catalog (Codex-style):** `list_models` expands each native `grok-*` id with
+  synthetic `base[effort=level]` rows; `model_allowed_in_catalog` validates
+  PATCH/mode strings; terminal forwards `--reasoning-effort` when effort is set
+  — see `docs/PLUGINS.md` § Grok Build — models and reasoning effort
+
 #### Decision 4: Terminal argv and restore
 
 - **Decision:** Launch argv is `grok --no-auto-update`, then `--model <id>` when the model is non-empty, then `--rules <system prompt text>` when that text is non-empty. No `-p`, `--single`, `--permission-mode`, or positional task. Restore argv is that same prefix plus `-r <agent_chat_id>` only when the id is non-empty; otherwise `None`
