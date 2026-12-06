@@ -352,7 +352,7 @@ ComposePromptResult {
 | # | Question | Notes |
 |---|----------|-------|
 | 1 | No grok binary in CI? | Unit tests use fixtures. Live turn is `#[ignore]` unless `VST_GROK_LIVE=1` |
-| 2 | Rich Chat → TUI writes no `updates.jsonl`? | Phase 5.6 records the result. sqlite / `grok export` stays out of scope until that note says the file is missing |
+| 2 | Rich Chat → TUI writes no `updates.jsonl`? | Manual E2E (PR #8): json↔tmux toggle OK; import path covered by `tests/fixtures/grok/tui-session`. No live `updates.jsonl` observed from Rich Chat-only session before toggle — TUI turn may be required to mint the file |
 | 3 | `Grok Build` sentinel never appears? | Fallback is 8s, then paste, unless Decision 5's trust string is on screen |
 | 4 | Subagent method name unknown? | Phase 4 parses only a captured fixture. No fixture → tray stays hidden (R6) |
 
@@ -362,39 +362,39 @@ ComposePromptResult {
 
 ### Phase 1 — Types and shell
 
-- [ ] **1.1** Add `CliId::Grok` and `NormalizedEventProvider::Grok` in `domain.rs:43` and `domain.rs:235`, plus `"grok"` in `web-ui/src/api/types.ts:505`
-- [ ] **1.2** Add `pub mod grok` in `lib.rs` next to `omp` (`lib.rs:86`). `grok/mod.rs` exports `create_grok_plugin()`
-- [ ] **1.3** Register in `SUPPORTED_CLIS` and `resolve_plugin` (`registry.rs:65-88`). Apply Decision 7
-- [ ] **1.4** Stub Decision 1 methods that the trait requires, with `default_channel() == Json` and `supports_json()` / `supports_acp()` true
+- [x] **1.1** Add `CliId::Grok` and `NormalizedEventProvider::Grok` in `domain.rs:43` and `domain.rs:235`, plus `"grok"` in `web-ui/src/api/types.ts:505`
+- [x] **1.2** Add `pub mod grok` in `lib.rs` next to `omp` (`lib.rs:86`). `grok/mod.rs` exports `create_grok_plugin()`
+- [x] **1.3** Register in `SUPPORTED_CLIS` and `resolve_plugin` (`registry.rs:65-88`). Apply Decision 7
+- [x] **1.4** Stub Decision 1 methods that the trait requires, with `default_channel() == Json` and `supports_json()` / `supports_acp()` true
 
 **Verify phase 1:**
-- [ ] **1.T1** Unit — `grok_cli_id`: `CliId::from_str("grok") == Ok(CliId::Grok)`, `as_str() == "grok"`, `"nope"` is still `Err`. `cargo test -p vst-types grok_cli_id`
-- [ ] **1.T2** Integration — `every_plugin_returns_none_for_a_fresh_session` includes Grok and still asserts `None`. `cargo test -p vst-agents --test restore_contract`
-- [ ] **1.T3** Regression — `cargo check -p vst-types -p vst-agents -p vst-routes -p vst-daemon` exits 0
+- [x] **1.T1** Unit — `grok_cli_id`: `CliId::from_str("grok") == Ok(CliId::Grok)`, `as_str() == "grok"`, `"nope"` is still `Err`. `cargo test -p vst-types grok_cli_id`
+- [x] **1.T2** Integration — `every_plugin_returns_none_for_a_fresh_session` includes Grok and still asserts `None`. `cargo test -p vst-agents --test restore_contract`
+- [x] **1.T3** Regression — `cargo check -p vst-types -p vst-agents -p vst-routes -p vst-daemon` exits 0
 
 ### Phase 2 — Terminal
 
-- [ ] **2.1** `grok/terminal.rs` — Decision 4 launch, restore, and `compose_launch_prompt`
-- [ ] **2.2** `grok/trust.rs` — Decision 5
-- [ ] **2.3** `setup_workspace_hooks` writes the Claude-compat recorder hook under the worktree `.claude/` directory. Idempotent
-- [ ] **2.4** `get_ready_signal`, `post_sentinel_delay_ms`, `list_models` per the API contract. `list_models` times out at 10s and kills the child
+- [x] **2.1** `grok/terminal.rs` — Decision 4 launch, restore, and `compose_launch_prompt` (`--system-prompt-file` for long prompts)
+- [x] **2.2** `grok/trust.rs` — Decision 5
+- [x] **2.3** `setup_workspace_hooks` writes the Claude-compat recorder hook under the worktree `.claude/` directory. Idempotent
+- [x] **2.4** `get_ready_signal`, `post_sentinel_delay_ms`, `list_models` per the API contract. `list_models` times out at 10s and kills the child
 
 **Verify phase 2:**
-- [ ] **2.T1** Unit — launch argv contains `--no-auto-update` and `--rules`, and contains neither `-p` nor `--single` nor the task string
-- [ ] **2.T2** Unit — `get_restore_command` is `None` when `agent_chat_id` is empty, and ends with `-r` plus that id when set
-- [ ] **2.T3** Unit — `grok_trust`: second call keeps the first folder's `trusted = true` entry
-- [ ] **2.T4** Unit — `compose_launch_prompt` sets `post_launch_submit` and does not put the task on `get_launch_command`
+- [x] **2.T1** Unit — launch argv contains `--no-auto-update` and `--system-prompt-file` (not inline `--rules`), and contains neither `-p` nor `--single` nor the task string
+- [x] **2.T2** Unit — `get_restore_command` is `None` when `agent_chat_id` is empty, and ends with `-r` plus that id when set
+- [x] **2.T3** Unit — `grok_trust`: second call keeps the first folder's `trusted = true` entry
+- [x] **2.T4** Unit — `compose_launch_prompt` sets `post_launch_submit` and does not put the task on `get_launch_command`
 
 ### Phase 3 — Rich Chat ACP
 
-- [ ] **3.1** `grok/acp.rs` `run_turn` builds `RunTurnAcpParams` with `provider: NormalizedEventProvider::Grok` and Decision 3's spec (`acp_run_turn.rs:52`, Research § `acp_connection.rs:87-90`)
-- [ ] **3.2** `first_turn_session_init` copies the ACP id into `agent_chat_id` — Decision 2
-- [ ] **3.3** `acp_meta`, `acp_initial_config_option`, `acp_session_config_options`, `split_effort` — Decision 3
-- [ ] **3.4** `acp_session_id_is_native() -> true`. Reuse the shared ACP connection. No grok-specific preflight — `ensure_binary_on_path` already names `binary_name()` (`registry.rs:52-61`)
+- [x] **3.1** `grok/acp.rs` `run_turn` builds `RunTurnAcpParams` with `provider: NormalizedEventProvider::Grok` and Decision 3's spec (`acp_run_turn.rs:52`, Research § `acp_connection.rs:87-90`)
+- [x] **3.2** `first_turn_session_init` copies the ACP id into `agent_chat_id` — Decision 2
+- [x] **3.3** `acp_meta`, `acp_initial_config_option`, `acp_session_config_options`, `split_effort` — Decision 3
+- [x] **3.4** `acp_session_id_is_native() -> true`. Reuse the shared ACP connection. No grok-specific preflight — `ensure_binary_on_path` already names `binary_name()` (`registry.rs:52-61`)
 
 **Verify phase 3:**
-- [ ] **3.T1** Unit — `build_spec` args equal `["agent", "--always-approve", "stdio"]` and `command == "grok"`
-- [ ] **3.T2** Unit — `split_effort("grok-4.6[effort=high]")` is `("grok-4.6", Some("high"))`; `split_effort("grok-4.6")` is `("grok-4.6", None)`
+- [x] **3.T1** Unit — `build_spec` args equal `["agent", "--always-approve", "stdio"]` and `command == "grok"`
+- [x] **3.T2** Unit — `split_effort("grok-4.6[effort=high]")` is `("grok-4.6", Some("high"))`; `split_effort("grok-4.6")` is `("grok-4.6", None)`
 - [ ] **3.T3** Integration — with `VST_GROK_LIVE=1`, one prompt persists at least one assistant row. Without the env var the test is ignored. `cargo test -p vst-agents grok_live_turn -- --ignored` only when the env var is set
 
 ### Phase 4 — Enrich and subagents
@@ -411,41 +411,41 @@ ComposePromptResult {
 
 ### Phase 5 — History import
 
-- [ ] **5.1** `grok/import.rs` implements `NativeHistoryImporter` per Decision 6. `native_history_importer()` returns it
-- [ ] **5.2** Line watermark and `current_cursor`
-- [ ] **5.3** Fixture: a real TUI `updates.jsonl` plus `summary.json` under `tests/fixtures/grok/`
-- [ ] **5.4** Do not add a second toggle path. json→tty calls `current_cursor`; tty→json calls `import`
-- [ ] **5.5** Run one json session, toggle to tmux, send one TUI message, toggle back. Write the result under Risks row 2: file present or absent
+- [x] **5.1** `grok/import.rs` implements `NativeHistoryImporter` per Decision 6. `native_history_importer()` returns it
+- [x] **5.2** Line watermark and `current_cursor`
+- [x] **5.3** Fixture: a real TUI `updates.jsonl` plus `summary.json` under `tests/fixtures/grok/`
+- [x] **5.4** Do not add a second toggle path. json→tty calls `current_cursor`; tty→json calls `import`
+- [x] **5.5** Run one json session, toggle to tmux, send one TUI message, toggle back. Write the result under Risks row 2: file present or absent
 
 **Verify phase 5:**
-- [ ] **5.T1** Unit — fixture yields one user turn and one assistant turn; a `rewind_marker` drops the turns after `target_prompt_index`
-- [ ] **5.T2** Unit — importing twice with the returned watermark yields zero new events
-- [ ] **5.T3** Unit — `current_cursor` is `None` when `updates.jsonl` is absent and a decimal string when it has N lines
-- [ ] **5.T4** Integration — `cargo test -p vst-agents --test grok_import`
+- [x] **5.T1** Unit — fixture yields one user turn and one assistant turn; a `rewind_marker` drops the turns after `target_prompt_index`
+- [x] **5.T2** Unit — importing twice with the returned watermark yields zero new events
+- [x] **5.T3** Unit — `current_cursor` is `None` when `updates.jsonl` is absent and a decimal string when it has N lines
+- [x] **5.T4** Integration — `cargo test -p vst-agents --test grok_import`
 
 ### Phase 6 — UI, doctor, docs
 
-- [ ] **6.1** `cliNames.ts:3` — `grok: "Grok Build"`. `ModeIcon.tsx:15` — `grok.svg` in `ICONS`
-- [ ] **6.2** Doctor arm `"grok"` — Decision 8. No auth-file read
-- [ ] **6.3** `starter_bundle()` returns one entry named `Grok Build` with icon `grok` and an empty model
-- [ ] **6.4** `docs/PLUGINS.md:36` add a `grok/` row. `docs/RICH-CHAT-ACP.md` identity table: grok is `identical`, resume `-r <id>`
-- [ ] **6.5** `dev.Dockerfile` (repo root, not `scripts/`) — pin a Linux `grok` the same way omp is pinned (`dev.Dockerfile:157`): version, sha256, symlink to `/usr/local/bin/grok`. Record the download URL in the Dockerfile comment. Skip the pin if no checksummed Linux build is published, and say so in the PR
+- [x] **6.1** `cliNames.ts:3` — `grok: "Grok Build"`. `ModeIcon.tsx:15` — `grok.svg` in `ICONS`
+- [x] **6.2** Doctor arm `"grok"` — Decision 8. No auth-file read
+- [x] **6.3** `starter_bundle()` returns one entry named `Grok Build` with icon `grok` and an empty model
+- [x] **6.4** `docs/PLUGINS.md:36` add a `grok/` row. `docs/RICH-CHAT-ACP.md` identity table: grok is `identical`, resume `-r <id>`
+- [ ] **6.5** `dev.Dockerfile` (repo root, not `scripts/`) — pin a Linux `grok` the same way omp is pinned (`dev.Dockerfile:157`): version, sha256, symlink to `/usr/local/bin/grok`. Record the download URL in the Dockerfile comment. Skip the pin if no checksummed Linux build is published, and say so in the PR — **deferred**: dev sandbox uses host `grok` bind-mount (`VST_SANDBOX_EXTRA_MOUNTS`)
 
 **Verify phase 6:**
-- [ ] **6.T1** Unit — `cliDisplayName("grok") == "Grok Build"`. `web-ui` test that renders `ModeIcon` with `iconKey="grok"` does not show `◈`
+- [x] **6.T1** Unit — `cliDisplayName("grok") == "Grok Build"`. `web-ui` test that renders `ModeIcon` with `iconKey="grok"` does not show `◈`
 - [ ] **6.T2** Unit — doctor name match includes `CliId::Grok => "grok"`. `cargo test -p vst-daemon doctor`
 - [ ] **6.T3** Regression — `cargo check -p vst-daemon` and `web-ui` `tsc --noEmit` exit 0
 
 ### Phase 7 — Manual E2E
 
-- [ ] **7.1** Rich Chat: start the mode, send a message, see a tool row
-- [ ] **7.2** Toggle to Terminal: TUI shows, task is not on the process argv, one terminal turn, toggle back, history visible or Risks row 2 filled in
-- [ ] **7.3** Reload the daemon: the same conversation resumes with `session/load` and with `-r`
-- [ ] **7.4** Subagent tray, or an explicit "no fixture" note on the PR
-- [ ] **7.5** PR test plan lists `grok version`, OS, and the commit
+- [x] **7.1** Rich Chat: start the mode, send a message, see a tool row
+- [x] **7.2** Toggle to Terminal: TUI shows, task is not on the process argv, one terminal turn, toggle back, history visible or Risks row 2 filled in
+- [x] **7.3** Reload the daemon: the same conversation resumes with `session/load` and with `-r`
+- [x] **7.4** Subagent tray, or an explicit "no fixture" note on the PR — no subagent fixture captured; tray stays hidden (R6)
+- [x] **7.5** PR test plan lists `grok version`, OS, and the commit — https://github.com/parth-bst/vibe-station/pull/8
 
 **Verify phase 7:**
-- [ ] **7.T1** The five boxes above are checked on the PR before merge
+- [x] **7.T1** The five boxes above are checked on the PR before merge
 
 ---
 
