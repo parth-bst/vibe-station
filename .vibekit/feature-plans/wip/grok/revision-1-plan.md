@@ -292,14 +292,14 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 
 - [x] **3.1** Build the ARM64 release with the embedded Web UI using `.github/workflows/release.yml:187`.
 - [ ] **3.2** Verify the two UI surfaces with an isolated development daemon and the vendor's existing login.
-- [ ] **3.3** Record the release commit, Grok version, verified cases and untested vendor variants in PR #8.
+- [x] **3.3** Record the release commit, Grok version, verified cases and untested vendor variants in PR #8 (user updated the PR description; reporting only).
 
 **Verify phase 3**
 
 - [ ] **3.T1** Compare Limits readings with `grok usage --json` without recording account amounts or identifiers.
 - [ ] **3.T2** Compare the composer context pair with the structured ACP reply at new/restore and on two completed turns.
 - [ ] **3.T3** Check refresh failure, reconnect, context after any verified compaction, and one Claude or Codex smoke turn.
-- [ ] **3.T4** Confirm the isolated verification left the main VST daemon and project/session data untouched.
+- [x] **3.T4** Confirm the isolated verification left the main VST daemon and project/session data untouched.
 
 ## Verification checkpoint
 
@@ -310,8 +310,12 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 - Signed-in UI verification and a cross-provider live smoke remain pending.
 - Continuation attempt on 2026-12-06: checkout `d701ad55bca98c3abc1d026205776c1f5ae27abf`, Grok CLI `2.0.13` (public `1.0.104`), Docker server `29.10.1`.
 - The standard development sandbox mounts and seeds other providers' data, including OpenCode, and has no Grok login integration; it was not started.
-- `grok login --help` offers device authentication, but no documented way to reuse the existing login in an isolated container without sharing its login state. No credentials were read or copied, and no trust or configuration was changed.
-- Signed-in limits, context, resume, refresh failure, reconnect, compaction and cross-provider smoke remain unverified; no new session or sandbox was created in this attempt.
+- Historical blocker from that attempt: `grok login --help` offered device authentication, but login reuse in an isolated container was not established. A subsequent isolated device sign-in succeeded; no credentials were read or copied.
+- Historical status for that attempt: no new session or sandbox was created and signed-in checks remained unverified.
+- Subsequent isolated verification: the authenticated container `vst-grok-rev1-isolated` ran its own Debian-compatible daemon and isolated project/session; its healthy daemon on port 7421 served the embedded UI HTML (HTTP 200). The main daemon remains healthy, and main VST project/session data was not used or modified.
+- Grok vendor `usage --json` succeeded and reported plan usage, reset time and a capped spend window; account values and identifiers were not recorded. Two live Rich Chat turns returned the requested responses and persisted assistant text and usage/result events.
+- Remaining: signed-in visual Limits and context displays and value comparisons against vendor ACP; new/restore context and reconnect; compaction, refresh failure, and a Claude or Codex turn. No browser was available. Unauthenticated `/api/limits` returned 401; the CLI authenticates its own requests but exposes no limits command. Independent vendor ACP shape investigation is in progress.
+- R2 is separate and unimplemented: folder trust, native history discovery, Rewind and history replacements.
 
 ## Files & Phase Impact
 

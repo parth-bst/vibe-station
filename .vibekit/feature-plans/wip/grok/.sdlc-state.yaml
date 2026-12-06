@@ -27,13 +27,26 @@ subfeatures:
   - id: 01-usage-and-limits
     origin: requirement-change
     spawned_from: root
-    mode: implementing
-    last_completed: "3.1"
-    awaiting_phase: implement
+    mode: verifying
+    last_completed: "3.T4"
+    awaiting_phase: verify
     awaiting_artifact: .vibekit/feature-plans/wip/grok/revision-1-plan.md
     impl_turn: {phase: 3, of: 3}
-    phase_chain: [implement, review]
+    phase_chain: [verify, review]
     superseded_reason: null
     parked_reason: null
-    handoff: {next_item: null, returned_at: null, verified_by: null}
+    handoff: {next_item: "3.T1", returned_at: null, verified_by: null}
+    commit: null
+  - id: 02-trust-and-history
+    origin: bug-bundle
+    spawned_from: root
+    mode: planning
+    last_completed: null
+    awaiting_phase: plan
+    awaiting_artifact: .vibekit/feature-plans/wip/grok/plan-grok.md
+    impl_turn: null
+    phase_chain: [plan, implement, verify, review]
+    superseded_reason: null
+    parked_reason: null
+    handoff: {next_item: "folder trust, native history discovery, Rewind and history replacements", returned_at: null, verified_by: null}
     commit: null
