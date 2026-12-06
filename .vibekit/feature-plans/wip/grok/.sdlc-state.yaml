@@ -15,11 +15,11 @@ subfeatures:
     origin: planned
     spawned_from: null
     mode: verifying
-    last_completed: "7.5"
-    awaiting_phase: verify
+    last_completed: verify
+    awaiting_phase: review
     awaiting_artifact: .vibekit/feature-plans/wip/grok/plan-grok.md
     impl_turn: null
-    phase_chain: [verify]
+    phase_chain: [review]
     superseded_reason: null
     parked_reason: null
     handoff: {next_item: null, returned_at: null, verified_by: null}

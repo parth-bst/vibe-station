@@ -433,8 +433,8 @@ ComposePromptResult {
 
 **Verify phase 6:**
 - [x] **6.T1** Unit — `cliDisplayName("grok") == "Grok Build"`. `web-ui` test that renders `ModeIcon` with `iconKey="grok"` does not show `◈`
-- [ ] **6.T2** Unit — doctor name match includes `CliId::Grok => "grok"`. `cargo test -p vst-daemon doctor`
-- [ ] **6.T3** Regression — `cargo check -p vst-daemon` and `web-ui` `tsc --noEmit` exit 0
+- [x] **6.T2** Doctor verification — inspected the explicit Grok name mapping and ran `cargo test -p vst-daemon --features embed-ui doctor` (17 passed).
+- [x] **6.T3** Regression — `cargo check -p vst-daemon --features embed-ui` and Web UI `tsc --noEmit` passed.
 
 ### Phase 7 — Manual E2E
 
@@ -455,6 +455,18 @@ ComposePromptResult {
 - 19 Grok Rust tests passed across the plugin, registry and TUI history importer. Both TUI history fixtures are required for these tests.
 - 19 targeted Web UI tests passed and `tsc --noEmit` exited successfully. The full Web UI lint run reported 128 errors and one warning.
 - Open coverage includes the automated live ACP turn, captured ACP tool and subagent notifications, and rewind-aware history import. The live-turn test described under 3.T3 is absent. The subagent tray remains hidden until a real notification is available.
+
+---
+
+## Review checkpoint
+
+The daemon checks passed. The full Web UI lint run reported zero diagnostics on lines changed by the Grok PR. Source review found three items to resolve before closing the feature:
+
+1. **Vendor configuration.** Decision 5 conflicts with the repository's vendor configuration rule. Grok launch paths write `trusted_folders.toml` directly. Bring the launch flow into line with the repository rule.
+2. **History discovery.** `find_updates_recursive` follows directory symlinks, so its scan can leave the Grok sessions directory or recurse through a loop. A failed candidate should allow discovery to continue to a valid in-root session.
+3. **Rewound history.** The importer ignores `rewind_marker` and can import superseded turns. Cover a rewind and replacement turn using the actual event shape, including incremental import from an existing watermark.
+
+The automated live turn and captured ACP tool and subagent coverage are still open. The default Opus reviewer was unavailable in this session, so this checkpoint records a direct source review.
 
 ---
 
