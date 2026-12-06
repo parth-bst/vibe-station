@@ -107,16 +107,23 @@ async fn probe_with(binary: &str, search_path: &str, timeout: Duration) -> Limit
         Ok(path) => path,
         Err(result) => return *result,
     };
+    let mut command = tokio::process::Command::new(path);
+    command
+        .args(["usage", "--json"])
+        .env("PATH", search_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    command.process_group(0);
+    let Ok(mut child) = command.spawn() else {
+        return failure(LimitStatus::Error, &as_of);
+    };
+    #[cfg(unix)]
+    let group = child.id();
+
     let run = async {
-        let mut child = tokio::process::Command::new(path)
-            .args(["usage", "--json"])
-            .env("PATH", search_path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .ok()?;
         let mut output = Vec::new();
         child
             .stdout
@@ -125,14 +132,34 @@ async fn probe_with(binary: &str, search_path: &str, timeout: Duration) -> Limit
             .read_to_end(&mut output)
             .await
             .ok()?;
-        if output.len() as u64 > MAX_OUTPUT || !child.wait().await.ok()?.success() {
+        if output.len() as u64 > MAX_OUTPUT {
             return None;
         }
-        serde_json::from_slice::<serde_json::Value>(&output).ok()
+        let status = child.wait().await.ok()?;
+        Some((status, output))
     };
-    match tokio::time::timeout(timeout, run).await {
-        Ok(Some(v)) => interpret(&v, &as_of),
-        _ => failure(LimitStatus::Error, &as_of),
+    let Ok(Some((status, output))) = tokio::time::timeout(timeout, run).await else {
+        // An inherited stdout can outlive the CLI, so stop the group even if
+        // the immediate child has already exited.
+        #[cfg(unix)]
+        if let Some(group) = group {
+            let _ = tokio::process::Command::new("/bin/kill")
+                .args(["-KILL", "--", &format!("-{group}")])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .await;
+        }
+        let _ = child.kill().await;
+        let _ = child.wait().await;
+        return failure(LimitStatus::Error, &as_of);
+    };
+    if !status.success() {
+        return failure(LimitStatus::Error, &as_of);
+    }
+    match serde_json::from_slice::<serde_json::Value>(&output) {
+        Ok(value) => interpret(&value, &as_of),
+        Err(_) => failure(LimitStatus::Error, &as_of),
     }
 }
 
@@ -169,6 +196,31 @@ mod tests {
             LimitStatus::Error
         );
     }
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn timeout_stops_descendants_holding_stdout() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let probe = dir.path().join("fake-grok");
+        std::fs::write(
+            &probe,
+            "#!/bin/sh\n(/bin/sleep 1; : > \"${0%/*}/survived\") &\n: > \"${0%/*}/started\"\nwait\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(probe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let result = probe_with(
+            "fake-grok",
+            dir.path().to_str().unwrap(),
+            Duration::from_millis(250),
+        )
+        .await;
+        assert_eq!(result.status, LimitStatus::Error);
+        assert!(dir.path().join("started").exists());
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(!dir.path().join("survived").exists());
+    }
+
     #[test]
     fn parses_partial_and_complete_reports() {
         let r = interpret(
