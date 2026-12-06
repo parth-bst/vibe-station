@@ -23,6 +23,12 @@ RULES — read before writing or implementing:
 
 ---
 
+## Revisions
+
+- [Revision 1 — Plan limits and Rich Chat context](revision-1-plan.md)
+
+---
+
 ## Problem & Concept
 
 - Modes, Rich Chat, and the terminal pane have no `grok` harness
