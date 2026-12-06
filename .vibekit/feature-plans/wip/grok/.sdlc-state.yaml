@@ -14,12 +14,12 @@ subfeatures:
   - id: root
     origin: planned
     spawned_from: null
-    mode: implementing
+    mode: verifying
     last_completed: "7.5"
-    awaiting_phase: implement
+    awaiting_phase: verify
     awaiting_artifact: .vibekit/feature-plans/wip/grok/plan-grok.md
     impl_turn: null
-    phase_chain: [implement]
+    phase_chain: [verify]
     superseded_reason: null
     parked_reason: null
     handoff: {next_item: null, returned_at: null, verified_by: null}

@@ -399,15 +399,15 @@ ComposePromptResult {
 
 ### Phase 4 — Enrich and subagents
 
-- [ ] **4.1** Add `rust/vst-agents/tests/fixtures/grok/` with one ACP `session/update` tool row and, if captured, one subagent notification
-- [ ] **4.2** `grok/acp_enrich.rs` maps that tool row onto `NormalizedEventKind::ToolUse` / `ToolResult`
-- [ ] **4.3** `grok/subagents.rs` parses only the fixture's `method`. No fixture → `task_observations` stays the default empty vec
-- [x] **4.4** Identity spike — `grok_identity_spike.rs` (Research)
+- [ ] **4.1** Add `rust/vst-agents/tests/fixtures/grok/` with one ACP `session/update` tool row and, if captured, one subagent notification — TUI import fixture only; no ACP tool/subagent fixture yet
+- [x] **4.2** `grok/acp_enrich.rs` maps that tool row onto `NormalizedEventKind::ToolUse` / `ToolResult`
+- [x] **4.3** `grok/subagents.rs` parses only the fixture's `method`. No fixture → `task_observations` stays the default empty vec
+- [x] **4.4** Identity spike — `grok_identity_spike.rs` (Research, local-only; not in git)
 
 **Verify phase 4:**
 - [ ] **4.T1** Unit — fixture tool row normalizes to `tool_use` with the fixture's tool name
 - [ ] **4.T2** Unit — fixture subagent notification yields one observation; a deleted fixture yields an empty vec
-- [ ] **4.T3** Manual — tray row appears only when 4.1 captured a real notification
+- [x] **4.T3** Manual — tray row appears only when 4.1 captured a real notification (none — tray hidden)
 
 ### Phase 5 — History import
 
@@ -418,9 +418,9 @@ ComposePromptResult {
 - [x] **5.5** Run one json session, toggle to tmux, send one TUI message, toggle back. Write the result under Risks row 2: file present or absent
 
 **Verify phase 5:**
-- [x] **5.T1** Unit — fixture yields one user turn and one assistant turn; a `rewind_marker` drops the turns after `target_prompt_index`
+- [ ] **5.T1** Unit — fixture yields one user turn and one assistant turn (verified). The importer does not yet handle `rewind_marker` or test truncation after `target_prompt_index`.
 - [x] **5.T2** Unit — importing twice with the returned watermark yields zero new events
-- [x] **5.T3** Unit — `current_cursor` is `None` when `updates.jsonl` is absent and a decimal string when it has N lines
+- [x] **5.T3** Unit — the fixture test verifies the decimal line count. The missing-file branch returns `None` and has no dedicated test.
 - [x] **5.T4** Integration — `cargo test -p vst-agents --test grok_import`
 
 ### Phase 6 — UI, doctor, docs
@@ -446,6 +446,15 @@ ComposePromptResult {
 
 **Verify phase 7:**
 - [x] **7.T1** The five boxes above are checked on the PR before merge
+
+---
+
+## Verification checkpoint
+
+- The user confirmed the native ARM64 release build runs on the NVIDIA Jetson AGX Orin. The restarted daemon served the expected embedded Web UI asset. Grok CLI version was 2.0.13.
+- 19 Grok Rust tests passed across the plugin, registry and TUI history importer. Both TUI history fixtures are required for these tests.
+- 19 targeted Web UI tests passed and `tsc --noEmit` exited successfully. The full Web UI lint run reported 128 errors and one warning.
+- Open coverage includes the automated live ACP turn, captured ACP tool and subagent notifications, and rewind-aware history import. The live-turn test described under 3.T3 is absent. The subagent tray remains hidden until a real notification is available.
 
 ---
 
