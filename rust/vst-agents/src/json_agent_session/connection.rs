@@ -356,6 +356,13 @@ impl JsonAgentSession {
             self.attach_ext_notification_sink(&conn);
             self.attach_fs_write_observer(&conn);
 
+            if let (Some(probe), Some(id)) =
+                (self.0.plugin.acp_context_probe(), conn.current_session_id())
+            {
+                conn.refresh_context(probe, &id).await;
+                self.emit_meta();
+            }
+
             return Ok(conn);
         }
     }

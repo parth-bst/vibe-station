@@ -256,11 +256,29 @@ pub fn prompt_verification_needle(session_id: &str) -> String {
 /// Implementations move owned data into their futures, so a `'static` bound is
 /// sound (no method returns a future borrowing `&self`).
 pub type AsyncResult<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+/// A provider-reported context occupancy, independent of billed turn usage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContextSnapshot {
+    pub used: i64,
+    pub capacity: i64,
+}
+
+/// Optional ACP request and pure parser for a provider's context occupancy.
+#[derive(Clone, Copy)]
+pub struct AcpContextProbe {
+    pub method: &'static str,
+    pub parse: fn(&serde_json::Value) -> Option<ContextSnapshot>,
+}
+
 /// The agent-plugin extension point (`AgentPlugin` in `spawn.ts`).
 ///
 /// Implementations are stateless singletons; `resolve_plugin` returns a fresh
 /// boxed instance per call, matching the TS `createXPlugin()` factories.
 pub trait AgentPlugin: Send + Sync {
+    fn acp_context_probe(&self) -> Option<AcpContextProbe> {
+        None
+    }
     fn name(&self) -> &str;
     /// Default model id for the UI when creating modes for this CLI.
     fn default_model(&self) -> &str;
@@ -687,6 +705,13 @@ pub trait AgentPlugin: Send + Sync {
     /// list is best-effort and callers validate softly.
     fn model_list_is_authoritative(&self) -> bool {
         false
+    }
+
+    /// Whether `stored` is allowed given a catalog from [`Self::list_models`].
+    /// Default: exact string membership. Plugins that encode extra fields in the
+    /// model string (e.g. `[effort=…]` beside a known base id) override this.
+    fn model_allowed_in_catalog(&self, stored: &str, catalog: &[String]) -> bool {
+        catalog.iter().any(|m| m == stored)
     }
 
     /// Map a starter-bundle model name (e.g. `"fable"`) onto an id from this

@@ -5530,13 +5530,16 @@ impl SessionRoutes {
                         "Can't verify model '{m}': {err}"
                     )));
                 }
-                if !list.models.contains(m) {
+                if !plugin.model_allowed_in_catalog(m, &list.models) {
                     return Err(ChatRouteError::UnknownModel(format!(
                         "Unknown model '{m}' for {:?}",
                         resolved.mode.cli
                     )));
                 }
-            } else if list.error.is_none() && !list.models.is_empty() && !list.models.contains(m) {
+            } else if list.error.is_none()
+                && !list.models.is_empty()
+                && !plugin.model_allowed_in_catalog(m, &list.models)
+            {
                 return Err(ChatRouteError::UnknownModel(format!(
                     "Unknown model '{m}' for {:?}",
                     resolved.mode.cli
@@ -7516,6 +7519,7 @@ fn provider_to_cli(p: NormalizedEventProvider) -> CliId {
         NormalizedEventProvider::Codex => CliId::Codex,
         NormalizedEventProvider::Pi => CliId::Pi,
         NormalizedEventProvider::Omp => CliId::Omp,
+        NormalizedEventProvider::Grok => CliId::Grok,
     }
 }
 
