@@ -28,9 +28,9 @@ subfeatures:
     origin: requirement-change
     spawned_from: root
     mode: implementing
-    last_completed: "2.T4"
-    awaiting_phase: null
-    awaiting_artifact: null
+    last_completed: "3.1"
+    awaiting_phase: implement
+    awaiting_artifact: .vibekit/feature-plans/wip/grok/revision-1-plan.md
     impl_turn: {phase: 3, of: 3}
     phase_chain: [implement, review]
     superseded_reason: null

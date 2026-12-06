@@ -9,7 +9,7 @@ RULES — read before writing or implementing:
 # Grok Build Revision 1 — Plan limits and Rich Chat context
 
 - **Branch** `feat/grok-build`
-- **Status** Automated verification passed for Phases 1 and 2
+- **Status** Automated verification and isolated ARM64 boot passed, with authenticated device verification pending
 - **Baseline** [Grok Build v1 plan](plan-grok.md) and [PR #8](https://github.com/parth-bst/vibe-station/pull/8)
 - **PRD** The acceptance requirements below cover the two existing VST surfaces.
 
@@ -290,7 +290,7 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 
 ### Phase 3 — Jetson verification and review
 
-- [ ] **3.1** Build the ARM64 release with the embedded Web UI using `.github/workflows/release.yml:187`.
+- [x] **3.1** Build the ARM64 release with the embedded Web UI using `.github/workflows/release.yml:187`.
 - [ ] **3.2** Verify the two UI surfaces with an isolated development daemon and the vendor's existing login.
 - [ ] **3.3** Record the release commit, Grok version, verified cases and untested vendor variants in PR #8.
 
@@ -300,6 +300,14 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 - [ ] **3.T2** Compare the composer context pair with the structured ACP reply at new/restore and on two completed turns.
 - [ ] **3.T3** Check refresh failure, reconnect, context after any verified compaction, and one Claude or Codex smoke turn.
 - [ ] **3.T4** Confirm the isolated verification left the main VST daemon and project/session data untouched.
+
+## Verification checkpoint
+
+- Implementation commit `ecf6c861` built successfully for native ARM64 with the production Web UI embedded.
+- An isolated network-disabled container booted the release and served the expected Web UI asset, with no main daemon data mounted.
+- Verified 292 agent unit tests, 46 session-queue tests, 13 ACP bridge and out-of-band tests, 27 limits scheduler tests and 86 targeted Web UI tests.
+- The independent context review found missing lifecycle tests, and automated coverage now exercises cancelled refresh, load seeding, measured zero and a delayed response across model replacement.
+- Signed-in UI verification and a cross-provider live smoke remain pending.
 
 ## Files & Phase Impact
 
