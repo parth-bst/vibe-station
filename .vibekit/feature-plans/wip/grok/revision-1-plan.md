@@ -320,8 +320,10 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 - A fresh Grok session used a temporary scratch stdio relay that retained only correlated vendor context pairs. After each of two CLI turns, the exact vendor pair matched the browser meter title. The scratch wrapper was restored; restore-seed parity remains unchecked.
 - A controlled Grok usage probe failure reached the isolated wrapper: a started manual refresh reported error while retaining both cached numeric windows. After the cooldown and sentinel removal, another started refresh recovered to `ok`; the wrapper was restored.
 - Dropping the localhost relay produced the browser reconnecting indicator; after restoring it, the indicator cleared and the transcript and numeric context meter remained visible, without restarting the daemon.
-- Remaining: vendor ACP context parity at new and restored session establishment, daemon reconnect, compaction, and a Claude or Codex turn. No private account values or identifiers were recorded.
+- Remaining: VST composer parity at initial and restored session establishment and after compaction, daemon reconnect, and a Claude or Codex turn. Neither Claude nor Codex is signed in, so the cross-provider turn could not run. No private account values or identifiers were recorded.
 - Independent direct signed-in vendor ACP verification: in a fresh session, `_x.ai/session/info` exposed numeric `used` and `total` in the raw JSON-RPC `result.result.context` before and after a turn, matching the R1 parser input after SDK unwrapping. VST composer parity remains unchecked.
+- Independent native stdio verification found numeric context pairs both for a new session and after loading it in a second process. These observations do not establish VST composer parity.
+- A native manual `/compact` completed in a fresh scratch conversation; the conversation identity was verified after the command. A subsequent native stdio `session/load` of that compacted conversation succeeded, and `_x.ai/session/info` returned a numeric context pair. VST post-compaction composer parity remains unchecked.
 - Focused limits/context review found no confirmed issue in the portions reviewed; independent review coverage is incomplete.
 - R2 is separate and unimplemented: folder trust, native history discovery, Rewind and history replacements.
 
