@@ -314,7 +314,9 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 - Historical status for that attempt: no new session or sandbox was created and signed-in checks remained unverified.
 - Subsequent isolated verification: the authenticated container `vst-grok-rev1-isolated` ran its own Debian-compatible daemon and isolated project/session; its healthy daemon on port 7421 served the embedded UI HTML (HTTP 200). The main daemon remains healthy, and main VST project/session data was not used or modified.
 - Grok vendor `usage --json` succeeded and reported plan usage, reset time and a capped spend window; account values and identifiers were not recorded. Two live Rich Chat turns returned the requested responses and persisted assistant text and usage/result events.
-- Remaining: signed-in visual Limits and context displays and value comparisons against vendor ACP; new/restore context and reconnect; compaction, refresh failure, and a Claude or Codex turn. No browser was available. Unauthenticated `/api/limits` returned 401; the CLI authenticates its own requests but exposes no limits command. Independent vendor ACP shape investigation is in progress.
+- Remaining: signed-in visual Limits and context displays and value comparisons against vendor ACP; new/restore context and reconnect; compaction, refresh failure, and a Claude or Codex turn. No browser was available. Unauthenticated `/api/limits` returned 401; the CLI authenticates its own requests but exposes no limits command. Independent vendor ACP shape was checked as described below.
+- Independent direct signed-in vendor ACP verification: in a fresh session, `_x.ai/session/info` exposed numeric `used` and `total` in the raw JSON-RPC `result.result.context` before and after a turn, matching the R1 parser input after SDK unwrapping. VST composer parity remains unchecked.
+- Focused limits/context review found no confirmed issue in the portions reviewed; independent review coverage is incomplete.
 - R2 is separate and unimplemented: folder trust, native history discovery, Rewind and history replacements.
 
 ## Files & Phase Impact
