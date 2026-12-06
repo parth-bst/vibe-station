@@ -9,7 +9,7 @@ RULES — read before writing or implementing:
 # Grok Build Revision 1 — Plan limits and Rich Chat context
 
 - **Branch** `feat/grok-build`
-- **Status** Automated verification and isolated ARM64 boot passed, with authenticated device verification pending
+- **Status** Automated verification and authenticated isolated browser smoke passed in part; remaining device variants are pending
 - **Baseline** [Grok Build v1 plan](plan-grok.md) and [PR #8](https://github.com/parth-bst/vibe-station/pull/8)
 - **PRD** The acceptance requirements below cover the two existing VST surfaces.
 
@@ -307,14 +307,17 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 - An isolated network-disabled container booted the release and served the expected Web UI asset, with no main daemon data mounted.
 - Verified 292 agent unit tests, 46 session-queue tests, 13 ACP bridge and out-of-band tests, 27 limits scheduler tests and 86 targeted Web UI tests.
 - The independent context review found missing lifecycle tests, and automated coverage now exercises cancelled refresh, load seeding, measured zero and a delayed response across model replacement.
-- Signed-in UI verification and a cross-provider live smoke remain pending.
+- Signed-in UI verification is partial; a cross-provider live smoke remains pending.
 - Continuation attempt on 2026-12-06: checkout `d701ad55bca98c3abc1d026205776c1f5ae27abf`, Grok CLI `2.0.13` (public `1.0.104`), Docker server `29.10.1`.
 - The standard development sandbox mounts and seeds other providers' data, including OpenCode, and has no Grok login integration; it was not started.
 - Historical blocker from that attempt: `grok login --help` offered device authentication, but login reuse in an isolated container was not established. A subsequent isolated device sign-in succeeded; no credentials were read or copied.
 - Historical status for that attempt: no new session or sandbox was created and signed-in checks remained unverified.
 - Subsequent isolated verification: the authenticated container `vst-grok-rev1-isolated` ran its own Debian-compatible daemon and isolated project/session; its healthy daemon on port 7421 served the embedded UI HTML (HTTP 200). The main daemon remains healthy, and main VST project/session data was not used or modified.
 - Grok vendor `usage --json` succeeded and reported plan usage, reset time and a capped spend window; account values and identifiers were not recorded. Two live Rich Chat turns returned the requested responses and persisted assistant text and usage/result events.
-- Remaining: signed-in visual Limits and context displays and value comparisons against vendor ACP; new/restore context and reconnect; compaction, refresh failure, and a Claude or Codex turn. No browser was available. Unauthenticated `/api/limits` returned 401; the CLI authenticates its own requests but exposes no limits command. Independent vendor ACP shape was checked as described below.
+- Authenticated isolated Firefox smoke: the continue flow and auth check succeeded; a scratch Git project and Grok Rich Chat session were created without using the original daemon's data.
+- Authenticated Limits refresh succeeded with the CSRF header. The API's weekly percentage and reset, and capped spend amounts, matched a separate vendor CLI reading. The Limits popup displayed both windows; normalized percentages and spend amounts matched the API, and a reset label was present. Exact reset-label parity remains unchecked.
+- Two CLI sends completed on the browser-displayed session, and both prompt markers appeared in its transcript and after browser reload. The composer meter had a title and numeric ARIA value after the sends and reload; the meter's pair was not compared with the vendor ACP response.
+- Remaining: exact UI reset and vendor ACP context parity, restore and daemon reconnect, compaction, refresh failure, and a Claude or Codex turn. No private account values or identifiers were recorded.
 - Independent direct signed-in vendor ACP verification: in a fresh session, `_x.ai/session/info` exposed numeric `used` and `total` in the raw JSON-RPC `result.result.context` before and after a turn, matching the R1 parser input after SDK unwrapping. VST composer parity remains unchecked.
 - Focused limits/context review found no confirmed issue in the portions reviewed; independent review coverage is incomplete.
 - R2 is separate and unimplemented: folder trust, native history discovery, Rewind and history replacements.
