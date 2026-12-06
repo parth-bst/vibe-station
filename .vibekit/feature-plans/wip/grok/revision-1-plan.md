@@ -296,7 +296,7 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 
 **Verify phase 3**
 
-- [ ] **3.T1** Compare Limits readings with `grok usage --json` without recording account amounts or identifiers.
+- [x] **3.T1** Compare Limits readings with `grok usage --json` without recording account amounts or identifiers.
 - [ ] **3.T2** Compare the composer context pair with the structured ACP reply at new/restore and on two completed turns.
 - [ ] **3.T3** Check refresh failure, reconnect, context after any verified compaction, and one Claude or Codex smoke turn.
 - [x] **3.T4** Confirm the isolated verification left the main VST daemon and project/session data untouched.
@@ -315,11 +315,12 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 - Subsequent isolated verification: the authenticated container `vst-grok-rev1-isolated` ran its own Debian-compatible daemon and isolated project/session; its healthy daemon on port 7421 served the embedded UI HTML (HTTP 200). The main daemon remains healthy, and main VST project/session data was not used or modified.
 - Grok vendor `usage --json` succeeded and reported plan usage, reset time and a capped spend window; account values and identifiers were not recorded. Two live Rich Chat turns returned the requested responses and persisted assistant text and usage/result events.
 - Authenticated isolated Firefox smoke: the continue flow and auth check succeeded; a scratch Git project and Grok Rich Chat session were created without using the original daemon's data.
-- Authenticated Limits refresh succeeded with the CSRF header. The API's weekly percentage and reset, and capped spend amounts, matched a separate vendor CLI reading. The Limits popup displayed both windows; normalized percentages and spend amounts matched the API, and a reset label was present. Exact reset-label parity remains unchecked.
+- Authenticated Limits refresh succeeded with the CSRF header. The API's weekly percentage and reset, and capped spend amounts, matched a separate vendor CLI reading. The Limits popup displayed both windows; normalized percentages, spend amounts and the local reset label matched the API.
 - Two CLI sends completed on the browser-displayed session, and both prompt markers appeared in its transcript and after browser reload. The composer meter had a title and numeric ARIA value after the sends and reload; the meter's pair was not compared with the vendor ACP response.
+- A fresh Grok session used a temporary scratch stdio relay that retained only correlated vendor context pairs. After each of two CLI turns, the exact vendor pair matched the browser meter title. The scratch wrapper was restored; restore-seed parity remains unchecked.
 - A controlled Grok usage probe failure reached the isolated wrapper: a started manual refresh reported error while retaining both cached numeric windows. After the cooldown and sentinel removal, another started refresh recovered to `ok`; the wrapper was restored.
 - Dropping the localhost relay produced the browser reconnecting indicator; after restoring it, the indicator cleared and the transcript and numeric context meter remained visible, without restarting the daemon.
-- Remaining: exact UI reset and vendor ACP context parity, restore and daemon reconnect, compaction, and a Claude or Codex turn. No private account values or identifiers were recorded.
+- Remaining: vendor ACP context parity at new and restored session establishment, daemon reconnect, compaction, and a Claude or Codex turn. No private account values or identifiers were recorded.
 - Independent direct signed-in vendor ACP verification: in a fresh session, `_x.ai/session/info` exposed numeric `used` and `total` in the raw JSON-RPC `result.result.context` before and after a turn, matching the R1 parser input after SDK unwrapping. VST composer parity remains unchecked.
 - Focused limits/context review found no confirmed issue in the portions reviewed; independent review coverage is incomplete.
 - R2 is separate and unimplemented: folder trust, native history discovery, Rewind and history replacements.

@@ -35,7 +35,7 @@ subfeatures:
     phase_chain: [verify, review]
     superseded_reason: null
     parked_reason: null
-    handoff: {next_item: "3.T1", returned_at: null, verified_by: null}
+    handoff: {next_item: "3.T2", returned_at: null, verified_by: null}
     commit: null
   - id: 02-trust-and-history
     origin: bug-bundle
