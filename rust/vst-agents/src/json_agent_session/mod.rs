@@ -652,7 +652,20 @@ impl JsonAgentSession {
                     client_message_id: t.client_message_id.clone(),
                 })
                 .collect(),
-            usage: s.usage.clone(),
+            usage: if self.0.plugin.acp_context_probe().is_some() {
+                s.connection
+                    .as_ref()
+                    .filter(|c| c.is_alive())
+                    .and_then(|c| c.context_snapshot())
+                    .map(|snapshot| {
+                        let mut usage = UsageInfo::default();
+                        usage.total_tokens = snapshot.used;
+                        usage.context_window = Some(snapshot.capacity);
+                        usage
+                    })
+            } else {
+                s.usage.clone()
+            },
             cwd: Some(self.0.cwd.display().to_string()),
             can_steer: Some(self.can_steer_now(&s)),
             commands,

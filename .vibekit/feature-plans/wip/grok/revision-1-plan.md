@@ -9,7 +9,7 @@ RULES — read before writing or implementing:
 # Grok Build Revision 1 — Plan limits and Rich Chat context
 
 - **Branch** `feat/grok-build`
-- **Status** Ready for implementation
+- **Status** Automated verification passed for Phases 1 and 2
 - **Baseline** [Grok Build v1 plan](plan-grok.md) and [PR #8](https://github.com/parth-bst/vibe-station/pull/8)
 - **PRD** The acceptance requirements below cover the two existing VST surfaces.
 
@@ -53,6 +53,7 @@ rust/vst-agents/src/
     connection.rs                   ~ seed established context
     drain.rs                        ~ refresh completed context
     mod.rs                          ~ publish live context
+    idle_reaper.rs                  ~ clear disconnected meter
   json_agent_chat.rs                ~ hide disconnected context
 web-ui/src/components/limits/
   limitsModel.ts                    ~ shared provider label
@@ -256,7 +257,7 @@ type GrokPlanUsage = {
 - [x] **1.T4** Run the following checks from the branch worktree.
 
 ```sh
-cargo test --manifest-path rust/Cargo.toml -p vst-agents grok::limits
+cargo test --manifest-path rust/Cargo.toml -p vst-agents --lib grok::limits
 cargo test --manifest-path rust/Cargo.toml -p vst-harness-limits
 cd web-ui
 pnpm exec vitest run src/components/limits/LimitsBar.test.tsx src/components/limits/limitsModel.test.ts
@@ -264,20 +265,20 @@ pnpm exec vitest run src/components/limits/LimitsBar.test.tsx src/components/lim
 
 ### Phase 2 — Grok ACP context occupancy
 
-- [ ] **2.1** Add the default-disabled plugin hook, generic bounded request seam and Grok response parser.
-- [ ] **2.2** Refresh on kept connection establishment and successful turn completion through the session owner.
-- [ ] **2.3** Expose the connection-scoped snapshot through live session metadata and suppress historical billing totals in disconnected metadata for probe-enabled plugins.
-- [ ] **2.4** Add fake-ACP tests for the exact envelope, method-not-found, timeout, stale reply and post-compaction zero.
+- [x] **2.1** Add the default-disabled plugin hook, generic bounded request seam and Grok response parser.
+- [x] **2.2** Refresh on kept connection establishment and successful turn completion through the session owner.
+- [x] **2.3** Expose the connection-scoped snapshot through live session metadata and suppress historical billing totals in disconnected metadata for probe-enabled plugins.
+- [x] **2.4** Add fake-ACP tests for the exact envelope, method-not-found, timeout, stale reply and post-compaction zero.
 
 **Verify phase 2**
 
-- [ ] **2.T1** Test new/load seeding and post-turn changes, including metadata publication, no synthetic transcript row and one terminal Result.
-- [ ] **2.T2** Test no extra model turn, no telemetry retry loop on unsupported, cancellation and continued usability after timeout.
-- [ ] **2.T3** Test zero before and after compaction, invalid pairs, over-cap display, disconnected metadata and aggregate turn totals never becoming Grok context fill.
-- [ ] **2.T4** Run the following checks from the branch worktree.
+- [x] **2.T1** Test new/load seeding and post-turn changes, including metadata publication, no synthetic transcript row and one terminal Result.
+- [x] **2.T2** Test no extra model turn, no telemetry retry loop on unsupported, cancellation and continued usability after timeout.
+- [x] **2.T3** Test zero before and after compaction, invalid pairs, over-cap display, disconnected metadata and aggregate turn totals never becoming Grok context fill.
+- [x] **2.T4** Run the following checks from the branch worktree.
 
 ```sh
-cargo test --manifest-path rust/Cargo.toml -p vst-agents grok::context
+cargo test --manifest-path rust/Cargo.toml -p vst-agents --lib grok::context
 cargo test --manifest-path rust/Cargo.toml -p vst-agents --test json_agent_session_queue grok_context
 cargo test --manifest-path rust/Cargo.toml -p vst-agents --test run_turn_bridge
 cargo test --manifest-path rust/Cargo.toml -p vst-agents --test json_agent_out_of_band
@@ -315,6 +316,7 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 | `rust/vst-agents/src/json_agent_session/connection.rs:231` | Modified | 2 | Seeds usage for the kept, established connection. |
 | `rust/vst-agents/src/json_agent_session/drain.rs:384` | Modified | 2 | Refreshes after the provider's successful result and preserves result ordering. |
 | `rust/vst-agents/src/json_agent_session/mod.rs:609` | Modified | 2 | Reads only the live connection's snapshot for opted-in plugins. |
+| `rust/vst-agents/src/json_agent_session/idle_reaper.rs:36` | Modified | 2 | Republishes metadata after an opted-in idle connection is removed. |
 | `rust/vst-agents/src/json_agent_chat.rs:1070` | Modified | 2 | Hides probe-owned context when rebuilding detached metadata. |
 | `rust/vst-agents/tests/json_agent_session_queue.rs:1063` | Modified | 2 | Exercises the session owner and drain through named `grok_context` cases. |
 | `rust/vst-agents/tests/fixtures/fakeAcpAgent.mjs:63` | Modified | 2 | Supplies fake ACP request/reply, timeout and ordering coverage. |

@@ -2,6 +2,7 @@
 
 mod acp;
 mod acp_enrich;
+mod context;
 pub mod import;
 mod limits;
 mod models;
@@ -44,6 +45,9 @@ uuid=$(sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | he
 "#;
 
 impl AgentPlugin for GrokPlugin {
+    fn acp_context_probe(&self) -> Option<crate::plugin::AcpContextProbe> {
+        Some(context::PROBE)
+    }
     fn get_limits(&self) -> AsyncResult<vst_types::LimitsResult> {
         Box::pin(limits::probe())
     }

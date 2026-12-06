@@ -28,10 +28,10 @@ subfeatures:
     origin: requirement-change
     spawned_from: root
     mode: implementing
-    last_completed: "1.T4"
+    last_completed: "2.T4"
     awaiting_phase: null
     awaiting_artifact: null
-    impl_turn: {phase: 2, of: 3}
+    impl_turn: {phase: 3, of: 3}
     phase_chain: [implement, review]
     superseded_reason: null
     parked_reason: null
