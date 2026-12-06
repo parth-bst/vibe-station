@@ -308,6 +308,10 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 - Verified 292 agent unit tests, 46 session-queue tests, 13 ACP bridge and out-of-band tests, 27 limits scheduler tests and 86 targeted Web UI tests.
 - The independent context review found missing lifecycle tests, and automated coverage now exercises cancelled refresh, load seeding, measured zero and a delayed response across model replacement.
 - Signed-in UI verification and a cross-provider live smoke remain pending.
+- Continuation attempt on 2026-12-06: checkout `d701ad55bca98c3abc1d026205776c1f5ae27abf`, Grok CLI `2.0.13` (public `1.0.104`), Docker server `29.10.1`.
+- The standard development sandbox mounts and seeds other providers' data, including OpenCode, and has no Grok login integration; it was not started.
+- `grok login --help` offers device authentication, but no documented way to reuse the existing login in an isolated container without sharing its login state. No credentials were read or copied, and no trust or configuration was changed.
+- Signed-in limits, context, resume, refresh failure, reconnect, compaction and cross-provider smoke remain unverified; no new session or sandbox was created in this attempt.
 
 ## Files & Phase Impact
 
