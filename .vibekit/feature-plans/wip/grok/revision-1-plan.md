@@ -297,7 +297,7 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 **Verify phase 3**
 
 - [x] **3.T1** Compare Limits readings with `grok usage --json` without recording account amounts or identifiers.
-- [ ] **3.T2** Compare the composer context pair with the structured ACP reply at new/restore and on two completed turns.
+- [x] **3.T2** Compare the composer context pair with the structured ACP reply at new/restore and on two completed turns.
 - [ ] **3.T3** Check refresh failure, reconnect, context after any verified compaction, and one Claude or Codex smoke turn.
 - [x] **3.T4** Confirm the isolated verification left the main VST daemon and project/session data untouched.
 
@@ -320,9 +320,11 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 - A fresh Grok session used a temporary scratch stdio relay that retained only correlated vendor context pairs. After each of two CLI turns, the exact vendor pair matched the browser meter title. The scratch wrapper was restored; restore-seed parity remains unchecked.
 - A controlled Grok usage probe failure reached the isolated wrapper: a started manual refresh reported error while retaining both cached numeric windows. After the cooldown and sentinel removal, another started refresh recovered to `ok`; the wrapper was restored.
 - Dropping the localhost relay produced the browser reconnecting indicator; after restoring it, the indicator cleared and the transcript and numeric context meter remained visible, without restarting the daemon.
-- Remaining: VST composer parity at initial and restored session establishment and after compaction, daemon reconnect, and a Claude or Codex turn. Neither Claude nor Codex is signed in, so the cross-provider turn could not run. No private account values or identifiers were recorded.
+- Authenticated isolated sidecar verification: on initial establishment and after a confirmed `session/load`, the composer metadata `totalTokens` and `contextWindow` matched the correlated vendor `used` and `total` while the first prompt response was held. Earlier browser checks matched two completed turns.
+- Remaining: VST composer parity after verified compaction, daemon reconnect, and a Claude or Codex turn. Neither Claude nor Codex is signed in within the isolated environment, so the cross-provider turn could not run. No private account values or identifiers were recorded.
 - Independent direct signed-in vendor ACP verification: in a fresh session, `_x.ai/session/info` exposed numeric `used` and `total` in the raw JSON-RPC `result.result.context` before and after a turn, matching the R1 parser input after SDK unwrapping. VST composer parity remains unchecked.
 - Independent native stdio verification found numeric context pairs both for a new session and after loading it in a second process. These observations do not establish VST composer parity.
+- A disposable ACP identity matched the native TUI resume command on clean exit. A subsequent `/compact` attempt on that identity did not yield an explicit completion signal within the observation window; post-compaction VST parity remains unverified.
 - A native manual `/compact` completed in a fresh scratch conversation; the conversation identity was verified after the command. A subsequent native stdio `session/load` of that compacted conversation succeeded, and `_x.ai/session/info` returned a numeric context pair. VST post-compaction composer parity remains unchecked.
 - Focused limits/context review found no confirmed issue in the portions reviewed; independent review coverage is incomplete.
 - R2 is separate and unimplemented: folder trust, native history discovery, Rewind and history replacements.
