@@ -9,7 +9,7 @@ RULES — read before writing or implementing:
 # Grok Build Revision 1 — Plan limits and Rich Chat context
 
 - **Branch** `feat/grok-build`
-- **Status** Plan ready for review
+- **Status** Ready for implementation
 - **Baseline** [Grok Build v1 plan](plan-grok.md) and [PR #8](https://github.com/parth-bst/vibe-station/pull/8)
 - **PRD** The acceptance requirements below cover the two existing VST surfaces.
 
@@ -52,7 +52,8 @@ rust/vst-agents/src/
   json_agent_session/
     connection.rs                   ~ seed established context
     drain.rs                        ~ refresh completed context
-    events.rs                       ~ preserve context pair
+    mod.rs                          ~ publish live context
+  json_agent_chat.rs                ~ hide disconnected context
 web-ui/src/components/limits/
   limitsModel.ts                    ~ shared provider label
 ```
@@ -145,7 +146,9 @@ type GrokPlanUsage = {
 | Valid RFC 3339 reset time | Use `resetsAt` from the provider. |
 | Missing or unusable reset time | Keep valid utilization and leave reset time unknown. |
 | `limited` spend with a positive integer-cent cap and nonnegative integer-cent spend | Stable `pay_as_you_go` window using `LimitDollars`, cents divided by 100 and utilization calculated against the cap. |
-| Spend data absent, zero cap or undocumented mode | Omit an unverified meter and use `no_data` for a known bucket whose reading is incomplete. |
+| Spend mode is `limited`, but either amount is missing or invalid, or the cap is zero | Return `pay_as_you_go` with `no_data` and no percentage or dollar values when the plan window is valid. |
+| Spend object absent, null, or mode other than `limited` | Omit the spend window because no supported capped window is identified. |
+| Subscription utilization missing or invalid and spend is valid | Return the stable `plan` window with `no_data` alongside the valid spend window. |
 | At least one valid window, including partial reports | Return result-level `ok` so cache merge accepts the fresh windows. |
 | Missing executable | Return `not_installed`. |
 | Verified definitive signed-out or no-plan response | Return the corresponding typed state only after the actual vendor shape is established. |
@@ -163,11 +166,11 @@ type GrokPlanUsage = {
 ```
 
 - Treat numeric values above as synthetic fixture values and require an integer `used >= 0` and integer `total > 0` within `i64`.
-- Map `used` to `UsageInfo.total_tokens` and `total` to `UsageInfo.context_window`, retaining other usage fields from the existing event path.
+- Build the context meter's `UsageInfo` with `total_tokens = used` and `context_window = Some(total)`, leaving token breakdown and cost unset so the snapshot contains only measured context.
 - Accept above-cap occupancy as a real reading and let the existing composer cap the percentage display.
 - Ignore provider percentages for calculation, unrelated metadata, and the separate turn-billing totals.
 - Classify JSON-RPC `-32601` as unsupported for that connection generation, and retry timeouts and malformed replies only on a later lifecycle boundary.
-- Keep the existing session meta wire shape and persisted usage representation in `rust/vst-types/src/domain.rs:298` and `rust/vst-types/src/ws.rs:316`.
+- Keep the existing session meta wire shape and existing historical usage representation in `rust/vst-types/src/domain.rs:298` and `rust/vst-types/src/ws.rs:316`.
 
 ### Key Decisions
 
@@ -175,11 +178,11 @@ type GrokPlanUsage = {
 |---|---|---|
 | D1. Reuse the limits scheduler | The plugin opts in via `get_limits()` and the existing default `get_limits_with_env()` delegates to it for System; do not add a timer or daemon route. | `rust/vst-agents/src/plugin.rs:321`, `rust/vst-daemon/src/limits_wiring.rs:28` |
 | D2. Preserve partial results | A valid meter makes the overall lookup successful, while an unavailable bucket stays unknown and a complete transient failure follows last-known merge. | `rust/vst-harness-limits/src/merge.rs:12` |
-| D3. Keep the ACP extension in Grok | Add a default-disabled plugin context hook with an explicit unsupported/unavailable outcome and a generic transport extension request seam using the existing command dispatcher. | `rust/vst-agents/src/plugin.rs:321`, `rust/vst-agents/src/acp_connection.rs:286`, new `grok/context.rs` |
+| D3. Keep the ACP extension in Grok | Add one default-disabled plugin probe descriptor with the vendor method and a pure response parser, then reuse the existing command dispatcher to send the extension. | `rust/vst-agents/src/plugin.rs:321`, `rust/vst-agents/src/acp_connection.rs:286`, new `grok/context.rs` |
 | D4. Refresh on session and turn boundaries | Seed after the kept connection finishes new/load and model setup, and read again before folding a successful terminal Result, with a one-second maximum per optional request. | `rust/vst-agents/src/json_agent_session/connection.rs:231`, `rust/vst-agents/src/json_agent_session/drain.rs:384` |
-| D5. Fence refreshes by connection identity | Track one in-flight request and unsupported status per connection instance, and check the same connection, ACP ID and model generation before applying a reply. | `rust/vst-agents/src/acp_connection.rs:343`, `rust/vst-agents/src/json_agent_session/connection.rs:231` |
-| D6. Keep context occupancy distinct from billing | Merge the complete snapshot pair into the existing usage path, preserve zero, and suppress Grok aggregate-only values from the context display when there is no verified snapshot. | `rust/vst-agents/src/json_agent_session/events.rs:81`, `rust/vst-agents/src/acp_run_turn.rs:255` |
-| D7. Publish through the normal owner | The connection seed and drain refresh must use the existing session usage pipeline, with the terminal Result still emitted once and cancellation handled as before. | `rust/vst-agents/src/json_agent_session/drain.rs:384`, `rust/vst-agents/src/json_agent_session/events.rs:81` |
+| D5. Scope the snapshot to the transport | Keep the snapshot and unsupported marker on the live ACP connection, and validate the session ID before accepting a reply. | `rust/vst-agents/src/acp_connection.rs:343`, `rust/vst-agents/src/json_agent_session/mod.rs:609` |
+| D6. Keep context occupancy distinct from billing | For probe-enabled plugins, publish only the current connection's snapshot as composer usage and leave the persisted turn events and aggregate merge alone. | `rust/vst-agents/src/json_agent_session/mod.rs:609`, `rust/vst-agents/src/json_agent_chat.rs:1070` |
+| D7. Publish through session metadata | Use the existing metadata stream after seeding and on the normal Result path, with no synthetic transcript row and one terminal Result. | `rust/vst-agents/src/json_agent_session/mod.rs:672`, `rust/vst-agents/src/json_agent_session/drain.rs:384` |
 | D8. Reuse existing UI | Add Grok Build's label through the shared CLI label helper if the limits heading currently falls back to `Grok`; render windows with their existing labels and types. | `web-ui/src/components/limits/limitsModel.ts:238`, `web-ui/src/components/chat/ContextMeter.tsx:15` |
 
 ### Lifecycle and Concurrency
@@ -187,9 +190,16 @@ type GrokPlanUsage = {
 - Run an establishment read only for a connection accepted by the session owner, after native session identity and model configuration settle.
 - Do not wake an idle adapter solely to obtain context when opening a pane or reconnecting a browser.
 - Run the post-turn read before processing the successful terminal Result inside the drain so the existing turn queue owns ordering.
-- Skip post-turn refresh on cancellation, refusal or transport failure; the optional read must never prevent a successful turn from completing.
+- Refresh only on an uncancelled normalized `Result`; a transport error or a turn that ends without a Result has no post-turn read.
+- If cancellation arrives during the optional read after a Result was received, stop waiting and process the already received Result once.
 - Apply the one-second timeout inside the transport request task as well as respecting cancellation in the caller, so dropping the reply receiver cannot leave a blocked dispatcher.
-- Keep the last pair on transient failures within the same connection and model generation; invalidate provider-derived stale context on a new identity or model generation until a valid reading arrives.
+- Keep the last pair on a transient error for the same live connection.
+- A replacement connection starts with no snapshot, and `set_model` already removes the prior connection when incrementing `model_generation` at `rust/vst-agents/src/json_agent_session/mod.rs:683`.
+- Key the cached pair to the captured ACP ID and discard mismatched replies before publishing.
+- `get_meta` reads only the stored connection's pair for probe-enabled plugins, so a response on an abandoned connection cannot populate a new connection's meter.
+- In the detached metadata reader, use the same plugin capability to suppress transcript-derived composer usage for opted-in plugins.
+- Browser reconnects to a live daemon receive the current snapshot through the existing metadata path, and daemon restarts show unknown until a fresh ACP establishment read.
+- Preserve the existing persist/replay contract for all turn accounting and all other providers.
 - Use typed outcomes to distinguish a measured zero from a missing response.
 - Exercise compaction and reconnect in the fake transport, and verify real compaction or model changes where the test environment supports them.
 
@@ -202,6 +212,33 @@ type GrokPlanUsage = {
 | 3 | ACP extension availability and envelope may vary by CLI version. | Probe capability from the actual response and cache only a definitive method-not-found for the current transport. |
 | 4 | Context was verified around one real turn on 2.0.13. | Use fixtures for compaction, resumption and zero occupancy, and record Jetson model/version and live limits of coverage. |
 | 5 | Slow ACP replies can affect turn latency. | Bound both dispatch and caller wait, and test that the next prompt and cancellation still progress. |
+
+## Implementer Handoff
+
+- Work in `/home/parth/.ao/data/worktrees/vibe-station/vibe-station-1` on `feat/grok-build`; confirm both before editing.
+- Complete and verify Phase 1 before opening Phase 2, and use the exact test commands at each phase stop.
+- Use small edits and report the last completed checklist ID, test results and changed paths at each phase boundary.
+- Leave the v1 trust/history findings and any Revision 2 work outside this implementation.
+- Stop after automated verification and report any Jetson checks requiring the main agent's environment.
+
+### Phase 2 implementation recipe
+
+1. Add a small descriptor returned by `AgentPlugin::acp_context_probe() -> Option<AcpContextProbe>`, default `None`.
+   - Give the descriptor a static RPC method name and a pure parser function `fn(&serde_json::Value) -> Option<ContextSnapshot>`.
+   - Define `ContextSnapshot { used: i64, capacity: i64 }` and convert it to `UsageInfo` only when building session metadata.
+2. In `grok/context.rs`, parse `value["result"]["context"]` because the SDK has already removed the outer JSON-RPC result envelope.
+   - Return a pair only when both values pass the checks in the ACP contract.
+3. Add a connection command carrying the descriptor, expected ACP ID and a oneshot reply.
+   - Follow the existing `SetConfigOption` command shape and send `agent_client_protocol::UntypedMessage` via `cx.send_request(..).block_task()`.
+   - Apply the inner one-second timeout, classify only JSON-RPC method-not-found as unsupported, and return early when a refresh is already pending.
+   - Keep the snapshot, unsupported bit and in-flight guard private to `AcpConnection`; an expired request must release its guard.
+4. Call the connection helper after attaching sinks in `connection.rs:351` and at the Result branch in `drain.rs:384`.
+   - Clone the connection and capture the ID under the existing state lock, then drop the lock before awaiting.
+   - Recheck the ID inside the connection before updating its own snapshot and let `get_meta` select the current connection.
+   - Skip all optional work for plugins with no descriptor.
+5. In `get_meta`, use the opted-in connection's snapshot as the composer usage value.
+   - Use `None` if no connection or reading exists, even when persisted turn accounting has a token total.
+   - Apply the same opted-in policy in `read_session_meta` after rebuilding disconnected metadata, and leave the event reducer unchanged.
 
 ## Implementation Phases
 
@@ -229,14 +266,14 @@ pnpm exec vitest run src/components/limits/LimitsBar.test.tsx src/components/lim
 
 - [ ] **2.1** Add the default-disabled plugin hook, generic bounded request seam and Grok response parser.
 - [ ] **2.2** Refresh on kept connection establishment and successful turn completion through the session owner.
-- [ ] **2.3** Merge the observed pair into the existing usage path and fence stale replies by connection and model identity.
+- [ ] **2.3** Expose the connection-scoped snapshot through live session metadata and suppress historical billing totals in disconnected metadata for probe-enabled plugins.
 - [ ] **2.4** Add fake-ACP tests for the exact envelope, method-not-found, timeout, stale reply and post-compaction zero.
 
 **Verify phase 2**
 
-- [ ] **2.T1** Test new/load seeding and post-turn changes, including persistence and one terminal Result.
+- [ ] **2.T1** Test new/load seeding and post-turn changes, including metadata publication, no synthetic transcript row and one terminal Result.
 - [ ] **2.T2** Test no extra model turn, no telemetry retry loop on unsupported, cancellation and continued usability after timeout.
-- [ ] **2.T3** Test zero before and after compaction, invalid pairs, over-cap display, and aggregate turn totals never becoming Grok context fill.
+- [ ] **2.T3** Test zero before and after compaction, invalid pairs, over-cap display, disconnected metadata and aggregate turn totals never becoming Grok context fill.
 - [ ] **2.T4** Run the following checks from the branch worktree.
 
 ```sh
@@ -277,7 +314,8 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 | `rust/vst-agents/src/acp_connection.rs:286` | Modified | 2 | Dispatches optional bounded connection-scoped requests. |
 | `rust/vst-agents/src/json_agent_session/connection.rs:231` | Modified | 2 | Seeds usage for the kept, established connection. |
 | `rust/vst-agents/src/json_agent_session/drain.rs:384` | Modified | 2 | Refreshes after the provider's successful result and preserves result ordering. |
-| `rust/vst-agents/src/json_agent_session/events.rs:81` | Modified | 2 | Preserves a verified context pair without changing other providers' aggregation. |
+| `rust/vst-agents/src/json_agent_session/mod.rs:609` | Modified | 2 | Reads only the live connection's snapshot for opted-in plugins. |
+| `rust/vst-agents/src/json_agent_chat.rs:1070` | Modified | 2 | Hides probe-owned context when rebuilding detached metadata. |
 | `rust/vst-agents/tests/json_agent_session_queue.rs:1063` | Modified | 2 | Exercises the session owner and drain through named `grok_context` cases. |
 | `rust/vst-agents/tests/fixtures/fakeAcpAgent.mjs:63` | Modified | 2 | Supplies fake ACP request/reply, timeout and ordering coverage. |
 | `web-ui/src/components/chat/ContextMeter.test.tsx:1` | Modified if needed | 2 | Covers measured zero, missing capacity and the over-cap display. |

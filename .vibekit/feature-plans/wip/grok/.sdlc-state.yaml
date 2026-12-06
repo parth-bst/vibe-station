@@ -27,12 +27,12 @@ subfeatures:
   - id: 01-usage-and-limits
     origin: requirement-change
     spawned_from: root
-    mode: planning
+    mode: implementing
     last_completed: plan
-    awaiting_phase: plan
-    awaiting_artifact: .vibekit/feature-plans/wip/grok/revision-1-plan.md
+    awaiting_phase: null
+    awaiting_artifact: null
     impl_turn: null
-    phase_chain: [plan]
+    phase_chain: [implement]
     superseded_reason: null
     parked_reason: null
     handoff: {next_item: null, returned_at: null, verified_by: null}
