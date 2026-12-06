@@ -3,6 +3,7 @@
 mod acp;
 mod acp_enrich;
 pub mod import;
+mod limits;
 mod models;
 mod subagents;
 mod terminal;
@@ -43,6 +44,9 @@ uuid=$(sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | he
 "#;
 
 impl AgentPlugin for GrokPlugin {
+    fn get_limits(&self) -> AsyncResult<vst_types::LimitsResult> {
+        Box::pin(limits::probe())
+    }
     fn name(&self) -> &str {
         "grok"
     }

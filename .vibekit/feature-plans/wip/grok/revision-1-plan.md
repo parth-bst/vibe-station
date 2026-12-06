@@ -244,16 +244,16 @@ type GrokPlanUsage = {
 
 ### Phase 1 — Grok plan limits
 
-- [ ] **1.1** Add the pure parser and sanitized probe fixtures in the Grok module.
-- [ ] **1.2** Wire the bounded vendor command through `GrokPlugin::get_limits()`.
-- [ ] **1.3** Add the Grok Build label and prove picker and pinned-chip rendering through the existing surfaces.
+- [x] **1.1** Add the pure parser and sanitized probe fixtures in the Grok module.
+- [x] **1.2** Wire the bounded vendor command through `GrokPlugin::get_limits()`.
+- [x] **1.3** Add the Grok Build label and prove picker and pinned-chip rendering through the existing surfaces.
 
 **Verify phase 1**
 
-- [ ] **1.T1** Parse the observed success shape, a zero utilization value, unknown periods, missing resets, capped spend, zero cap and unusable input.
-- [ ] **1.T2** Exercise missing binary, timeout, malformed output and partial success over a prior cached reading.
-- [ ] **1.T3** Confirm both Grok windows can be selected and that percentage, reset and dollar display use the correct bucket.
-- [ ] **1.T4** Run the following checks from the branch worktree.
+- [x] **1.T1** Parse the observed success shape, a zero utilization value, unknown periods, missing resets, capped spend, zero cap and unusable input.
+- [x] **1.T2** Exercise missing binary, timeout, malformed output and partial success over a prior cached reading.
+- [x] **1.T3** Confirm both Grok windows can be selected and that percentage, reset and dollar display use the correct bucket.
+- [x] **1.T4** Run the following checks from the branch worktree.
 
 ```sh
 cargo test --manifest-path rust/Cargo.toml -p vst-agents grok::limits

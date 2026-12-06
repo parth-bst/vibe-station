@@ -28,11 +28,11 @@ subfeatures:
     origin: requirement-change
     spawned_from: root
     mode: implementing
-    last_completed: plan
+    last_completed: "1.T4"
     awaiting_phase: null
     awaiting_artifact: null
-    impl_turn: null
-    phase_chain: [implement]
+    impl_turn: {phase: 2, of: 3}
+    phase_chain: [implement, review]
     superseded_reason: null
     parked_reason: null
     handoff: {next_item: null, returned_at: null, verified_by: null}
