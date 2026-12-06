@@ -291,14 +291,14 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 ### Phase 3 — Jetson verification and review
 
 - [x] **3.1** Build the ARM64 release with the embedded Web UI using `.github/workflows/release.yml:187`.
-- [ ] **3.2** Verify the two UI surfaces with an isolated development daemon and the vendor's existing login.
+- [x] **3.2** Verify the two UI surfaces with an isolated development daemon and the vendor's existing login.
 - [x] **3.3** Record the release commit, Grok version, verified cases and untested vendor variants in PR #8 (user updated the PR description; reporting only).
 
 **Verify phase 3**
 
 - [x] **3.T1** Compare Limits readings with `grok usage --json` without recording account amounts or identifiers.
 - [x] **3.T2** Compare the composer context pair with the structured ACP reply at new/restore and on two completed turns.
-- [ ] **3.T3** Check refresh failure, reconnect, context after any verified compaction, and one Claude or Codex smoke turn.
+- [x] **3.T3** Check refresh failure, reconnect, context after any verified compaction, and one Claude or Codex smoke turn.
 - [x] **3.T4** Confirm the isolated verification left the main VST daemon and project/session data untouched.
 
 ## Verification checkpoint
@@ -307,7 +307,7 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 - An isolated network-disabled container booted the release and served the expected Web UI asset, with no main daemon data mounted.
 - Verified 292 agent unit tests, 46 session-queue tests, 13 ACP bridge and out-of-band tests, 27 limits scheduler tests and 86 targeted Web UI tests.
 - The independent context review found missing lifecycle tests, and automated coverage now exercises cancelled refresh, load seeding, measured zero and a delayed response across model replacement.
-- Signed-in UI verification is partial; a cross-provider live smoke remains pending.
+- Signed-in R1 verification completed on the isolated Grok stack and Jetson.
 - Continuation attempt on 2026-12-06: checkout `d701ad55bca98c3abc1d026205776c1f5ae27abf`, Grok CLI `2.0.13` (public `1.0.104`), Docker server `29.10.1`.
 - The standard development sandbox mounts and seeds other providers' data, including OpenCode, and has no Grok login integration; it was not started.
 - Historical blocker from that attempt: `grok login --help` offered device authentication, but login reuse in an isolated container was not established. A subsequent isolated device sign-in succeeded; no credentials were read or copied.
@@ -317,15 +317,15 @@ pnpm exec vitest run src/components/chat/ContextMeter.test.tsx
 - Authenticated isolated Firefox smoke: the continue flow and auth check succeeded; a scratch Git project and Grok Rich Chat session were created without using the original daemon's data.
 - Authenticated Limits refresh succeeded with the CSRF header. The API's weekly percentage and reset, and capped spend amounts, matched a separate vendor CLI reading. The Limits popup displayed both windows; normalized percentages, spend amounts and the local reset label matched the API.
 - Two CLI sends completed on the browser-displayed session, and both prompt markers appeared in its transcript and after browser reload. The composer meter had a title and numeric ARIA value after the sends and reload; the meter's pair was not compared with the vendor ACP response.
-- A fresh Grok session used a temporary scratch stdio relay that retained only correlated vendor context pairs. After each of two CLI turns, the exact vendor pair matched the browser meter title. The scratch wrapper was restored; restore-seed parity remains unchecked.
+- A fresh Grok session used a temporary scratch stdio relay that retained only correlated vendor context pairs. After each of two CLI turns, the exact vendor pair matched the browser meter title. The scratch wrapper was restored. The later sidecar check verified the restore seed.
 - A controlled Grok usage probe failure reached the isolated wrapper: a started manual refresh reported error while retaining both cached numeric windows. After the cooldown and sentinel removal, another started refresh recovered to `ok`; the wrapper was restored.
 - Dropping the localhost relay produced the browser reconnecting indicator; after restoring it, the indicator cleared and the transcript and numeric context meter remained visible, without restarting the daemon.
 - Authenticated isolated sidecar verification: on initial establishment and after a confirmed `session/load`, the composer metadata `totalTokens` and `contextWindow` matched the correlated vendor `used` and `total` while the first prompt response was held. Earlier browser checks matched two completed turns.
-- Remaining: VST composer parity after verified compaction, daemon reconnect, and a Claude or Codex turn. Neither Claude nor Codex is signed in within the isolated environment, so the cross-provider turn could not run. No private account values or identifiers were recorded.
-- Independent direct signed-in vendor ACP verification: in a fresh session, `_x.ai/session/info` exposed numeric `used` and `total` in the raw JSON-RPC `result.result.context` before and after a turn, matching the R1 parser input after SDK unwrapping. VST composer parity remains unchecked.
+- The isolated Codex device authorization expired. The cross-provider test instead used the Jetson host’s existing Codex System login in a disposable VST project. The Rich Chat turn completed and its assistant marker persisted in the transcript. No credential files were read or copied.
+- Independent direct signed-in vendor ACP verification: in a fresh session, `_x.ai/session/info` exposed numeric `used` and `total` in the raw JSON-RPC `result.result.context` before and after a turn, matching the R1 parser input after SDK unwrapping.
 - Independent native stdio verification found numeric context pairs both for a new session and after loading it in a second process. These observations do not establish VST composer parity.
-- A disposable ACP identity matched the native TUI resume command on clean exit. A subsequent `/compact` attempt on that identity did not yield an explicit completion signal within the observation window; post-compaction VST parity remains unverified.
-- A native manual `/compact` completed in a fresh scratch conversation; the conversation identity was verified after the command. A subsequent native stdio `session/load` of that compacted conversation succeeded, and `_x.ai/session/info` returned a numeric context pair. VST post-compaction composer parity remains unchecked.
+- A disposable ACP identity matched the native TUI resume command on clean exit. A subsequent `/compact` attempt on that identity did not yield an explicit completion signal within the observation window; a subsequent instrumented run completed the comparison below.
+- A native manual `/compact` completed in a fresh scratch conversation; the conversation identity was verified after the command. A subsequent native stdio `session/load` of that compacted conversation succeeded, and `_x.ai/session/info` returned a numeric context pair. A later end-to-end run confirmed the disposable conversation identity before issuing native /compact and observed explicit completion. VST then loaded the same conversation over ACP and its authenticated composer metadata pair matched the first correlated vendor reply exactly.
 - Focused limits/context review found no confirmed issue in the portions reviewed; independent review coverage is incomplete.
 - R2 is separate and unimplemented: folder trust, native history discovery, Rewind and history replacements.
 
