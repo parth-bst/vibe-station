@@ -209,6 +209,22 @@ async fn muse_supported_cli_and_mode_create() {
         .await
         .expect("create_mode accepts cli muse");
     assert_eq!(created.cli, CliId::Muse);
+
+    // `KNOWN_MODE_ICONS` accepts an explicit `muse` icon (3.5: the web-ui has
+    // no verified muse brand SVG yet, so the daemon must at least accept the
+    // key while the UI falls back to its generic glyph).
+    let with_icon = routes
+        .create_mode(CreateModeBody {
+            name: "Muse Icon".to_string(),
+            cli: CliId::Muse,
+            context: String::new(),
+            preset_id: None,
+            model: None,
+            icon: Some("muse".to_string()),
+        })
+        .await
+        .expect("create_mode accepts icon muse");
+    assert_eq!(with_icon.icon.as_deref(), Some("muse"));
 }
 
 #[tokio::test]

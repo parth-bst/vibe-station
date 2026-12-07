@@ -17,6 +17,12 @@ describe("ModeIcon (2.T1 — keys, fallback, terminal frame)", () => {
     expect(container.querySelector(".mode-icon__glyph--fallback")).toHaveTextContent("◈");
   });
 
+  it("renders the fallback glyph for muse until a verified brand SVG ships (3.5)", () => {
+    const { container } = render(<ModeIcon iconKey="muse" channel="json" />);
+    expect(container.querySelector("svg")).toBeNull();
+    expect(container.querySelector(".mode-icon__glyph--fallback")).toHaveTextContent("◈");
+  });
+
   it("renders the generic fallback glyph for a null/undefined icon key", () => {
     expect(render(<ModeIcon iconKey={null} />).container.querySelector(".mode-icon__glyph--fallback")).toHaveTextContent("◈");
     expect(render(<ModeIcon />).container.querySelector(".mode-icon__glyph--fallback")).toHaveTextContent("◈");
