@@ -232,9 +232,9 @@ GET /api/supported-clis
   Errors: none
 
 POST /api/modes
-  Request: { cli: "muse", name: string, model?: string }
+  Request: { cli: "muse", name: string, context: string, model?: string }
   Response: { mode: ModeRecord }
-  Errors: 400 INVALID_CLI, 400 BINARY_NOT_FOUND
+  Errors: 400 INVALID_CLI, 400 BINARY_NOT_FOUND, 422 on missing context
 
 GET /api/doctor or vst doctor
   Response: plugin-muse Ok when muse on PATH (detected, version, auth) / Warn when not

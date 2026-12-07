@@ -1573,8 +1573,16 @@ mod tests {
         assert_eq!(signed_in.name, "plugin-muse");
         assert_eq!(signed_in.group, CheckGroup::AgentCli);
         assert!(!signed_in.required);
-        assert!(signed_in.message.contains("1.4.25"), "{}", signed_in.message);
-        assert!(signed_in.message.contains("signed in"), "{}", signed_in.message);
+        assert!(
+            signed_in.message.contains("1.4.25"),
+            "{}",
+            signed_in.message
+        );
+        assert!(
+            signed_in.message.contains("signed in"),
+            "{}",
+            signed_in.message
+        );
 
         let signed_out = muse_check_from_parts(
             path.clone(),
@@ -1583,8 +1591,16 @@ mod tests {
             false,
         );
         assert_eq!(signed_out.status, DoctorStatus::Warn);
-        assert!(signed_out.message.contains("signed out"), "{}", signed_out.message);
-        assert!(!signed_out.message.contains("signed in"), "{}", signed_out.message);
+        assert!(
+            signed_out.message.contains("signed out"),
+            "{}",
+            signed_out.message
+        );
+        assert!(
+            !signed_out.message.contains("signed in"),
+            "{}",
+            signed_out.message
+        );
 
         let unknown = muse_check_from_parts(
             path.clone(),
@@ -1593,13 +1609,25 @@ mod tests {
             true,
         );
         assert_eq!(unknown.status, DoctorStatus::Timeout);
-        assert!(unknown.message.contains("version unknown"), "{}", unknown.message);
-        assert!(unknown.message.contains("auth unknown"), "{}", unknown.message);
+        assert!(
+            unknown.message.contains("version unknown"),
+            "{}",
+            unknown.message
+        );
+        assert!(
+            unknown.message.contains("auth unknown"),
+            "{}",
+            unknown.message
+        );
 
         let missing = muse_check_from_parts(None, None, MuseAuth::Unknown(String::new()), false);
         assert_eq!(missing.status, DoctorStatus::Warn);
         assert_eq!(missing.resolved_path, None);
-        assert!(missing.message.contains("not found on PATH"), "{}", missing.message);
+        assert!(
+            missing.message.contains("not found on PATH"),
+            "{}",
+            missing.message
+        );
     }
 
     #[test]
