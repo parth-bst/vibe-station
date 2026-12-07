@@ -399,6 +399,13 @@ impl AgentPlugin for MusePlugin {
     // history stays preferred: implement `native_history_importer` once a
     // store for it is proven (AGENTS.md § Agent plugin).
 
+    /// Subscription plan usage via `muse usage --json` (Decision 13, R13/R14).
+    /// Probe-backed like the other harnesses; failures fold into the result
+    /// status (never fake windows).
+    fn get_limits(&self) -> AsyncResult<vst_types::LimitsResult> {
+        Box::pin(crate::muse_limits::probe_muse_limits())
+    }
+
     // ---- accounts: System login only (Decision 7) ----
     //
     // `supports_accounts()` keeps its default `false`; every other
