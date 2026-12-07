@@ -42,6 +42,7 @@ One file per CLI in `rust/vst-agents/src/`:
 | `codex.rs` | codex |
 | `pi.rs` | pi |
 | `omp.rs` | oh-my-pi |
+| `muse.rs` | Muse Code |
 
 `registry.rs` holds `SUPPORTED_CLIS` and `resolve_plugin(cli) -> Box<dyn AgentPlugin>`
 — the single place that maps a `CliId` to a concrete plugin.
