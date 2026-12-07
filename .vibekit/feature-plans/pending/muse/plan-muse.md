@@ -321,6 +321,10 @@ GET /api/doctor or vst doctor
 - **Rationale:** Mirrors grok rev-1 R1/R2 plus its robustness (partial readings kept, surfaces reused); shape proven in docker (weekly+window windows, no spend field), so Phase 4 converts the recorded fixture into the parser
 - **Where:** `rust/vst-agents/src/muse_limits.rs` (new), `rust/vst-agents/src/muse.rs`, `web-ui/src/components/limits/limitsModel.ts`
 
+## Review (implementation, separate reviewer subagent)
+
+- VERDICT: CLEAN — all invariants checked against the built code (argv hygiene, no credential/config access, no guessed sentinel, System-only accounts, mirrored wire strings, fail-closed model list, validated chat ids only, NoData-never-0 limits, exhaustive CliId matches); one non-blocking nit (no brand SVG yet, `◈` fallback documented in test)
+
 ## Risks / Open Questions
 
 | # | Question | Notes |
@@ -396,6 +400,7 @@ GET /api/doctor or vst doctor
 | `rust/vst-agents/src/json_agent_session/mod.rs` | **Modified** | 2.1 | `NormalizedEventProvider::Muse` arm (exhaustive match) |
 | `rust/vst-agents/src/lib.rs` | **Modified** | 2.2+4.2 | Contract: `pub mod muse` (+ `pub mod muse_limits` in 4.2) |
 | `rust/vst-agents/src/muse_limits.rs` | **New** | 4.2 | Contract: pure parse `interpret_muse_response(Value) -> LimitsResult` · Owns: nothing (pure) |
+| `rust/vst-agents/src/json_agent_session/provider_names.rs` | **New** | 2.4 | `provider_str` extracted from `mod.rs` (repo gate: no file >2000 lines; was 2001 after 2.1 arm) |
 | `rust/vst-agents/tests/limits_probes.rs` | **Modified** | 4.2 | Muse parser fixture tests (verify 4.T2) |
 | `web-ui/src/components/limits/limitsModel.ts` | **Modified** | 4.3 | Provider label for muse; existing Bar/Popup reused |
 | `rust/vst-agents/tests/registry_plugins.rs` | **Modified** | 2.4 | New Muse resolve/parse tests |

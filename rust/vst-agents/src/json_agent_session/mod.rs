@@ -25,6 +25,7 @@ pub mod model_race;
 pub mod out_of_band;
 pub mod pids;
 mod plan;
+mod provider_names;
 pub mod queue;
 pub mod review;
 pub mod stale;
@@ -36,6 +37,8 @@ pub mod transcript_search;
 
 pub use store_lease::StoreLease;
 use store_lease::StoreSlot;
+
+pub(crate) use provider_names::provider_str;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -1506,26 +1509,7 @@ pub fn carry_session_transcript(
     new.append_batch(&mut carried).unwrap_or(0)
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/// Convert `NormalizedEventProvider` to its snake_case string representation
-/// (matching the wire format). Used for `SessionMeta.cli` and
-/// `NormalizedEvent.provider` string comparisons.
-pub(crate) fn provider_str(p: NormalizedEventProvider) -> String {
-    match p {
-        NormalizedEventProvider::Claude => "claude".to_string(),
-        NormalizedEventProvider::Cursor => "cursor".to_string(),
-        NormalizedEventProvider::Opencode => "opencode".to_string(),
-        NormalizedEventProvider::Agy => "agy".to_string(),
-        NormalizedEventProvider::Codex => "codex".to_string(),
-        NormalizedEventProvider::Pi => "pi".to_string(),
-        NormalizedEventProvider::Omp => "omp".to_string(),
-        NormalizedEventProvider::Muse => "muse".to_string(),
-    }
-}
-
+/* `provider_str` lives in [`provider_names`] (repo gate: no file over 2000 lines). */
 /// Current wall-clock milliseconds (for out-of-band burst gap check).
 #[allow(dead_code)]
 pub(super) fn now_ms() -> u64 {
