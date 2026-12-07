@@ -511,7 +511,8 @@ export type NormalizedEventProvider =
   | "codex"
   | "pi"
   | "omp"
-  | "muse";
+  | "muse"
+  | "grok";
 
 export type NormalizedEventKind =
   | "session_init"
