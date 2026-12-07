@@ -81,6 +81,7 @@ pub mod json_agent_session;
 pub mod json_agent_stream;
 pub mod mention_context;
 pub mod muse;
+pub mod muse_limits;
 pub mod native_chat_id;
 pub mod native_history_importer;
 pub mod normalize;

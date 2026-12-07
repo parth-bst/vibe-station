@@ -263,6 +263,10 @@ describe("harnessLabel", () => {
     expect(harnessLabel("codex")).toBe("Codex");
     expect(harnessLabel("opencode")).toBe("Opencode");
   });
+
+  it("labels the muse harness 'Muse Code'", () => {
+    expect(harnessLabel("muse")).toBe("Muse Code");
+  });
 });
 
 describe("statusReason", () => {
