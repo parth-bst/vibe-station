@@ -238,6 +238,7 @@ export function isResetImminent(
 export function harnessLabel(harness: string): string {
   if (harness === "claude") return "Claude";
   if (harness === "codex") return "Codex";
+  if (harness === "muse") return "Muse Code";
   return harness.charAt(0).toUpperCase() + harness.slice(1);
 }
 
