@@ -1,0 +1,12 @@
+feature: muse
+worktree: /home/parth/Desktop/code/vibe-station
+master: {prd: complete, plan: complete}
+current_subfeature: root
+subfeatures:
+  - id: root
+    origin: planned
+    mode: implementing
+    last_completed: "2.T3"
+    awaiting_phase: implement
+    awaiting_artifact: .vibekit/feature-plans/pending/muse/plan-muse.md
+    impl_turn: {phase: 3, of: 4}

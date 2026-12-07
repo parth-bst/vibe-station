@@ -1,0 +1,419 @@
+---
+Issue: muse
+Branch: feat/muse
+Status: Pending
+PRD: none (small feature, plan only)
+Parent: none
+---
+
+<!--
+RULES — read before writing or implementing:
+1. FORMAT: Bullets, tables, code, diagrams ONLY — no prose paragraphs
+2. REQUIREMENTS: One crisp line each — no verbose descriptions
+3. CHECKLIST: Mark items [x] as you complete them — this is your persistent todo list
+4. READING TIME: Optimize for fast human scanning — if it's hard to skim, rewrite it
+-->
+
+# Plan: Add Muse Code as CliId::Muse AgentPlugin
+
+- Scope: 8th harness plugin + registry + UI wire + dev-sandbox vendor + Limits meters (grok rev-1 R1/R2)
+- Sandbox: scripts/dev-sandbox.sh up vibe-station --port 7170, credentials mounted, tests inside docker
+- Auth: Muse Code uses subscription (not direct API keys)
+
+**Reference files:**
+- Core logic: rust/vst-types/src/domain.rs
+- Plugin trait: rust/vst-agents/src/plugin.rs
+- Registry: rust/vst-agents/src/registry.rs
+- Example plugin: rust/vst-agents/src/claude.rs
+- Wire: web-ui/src/api/types.ts
+- Sandbox: docker-compose.dev.yml
+- Entrypoint: scripts/dev-entrypoint.sh
+- Sandbox runner: scripts/dev-sandbox.sh
+
+## Problem & Concept
+
+- vibe-station supports 7 harnesses (claude, cursor, opencode, agy, codex, pi, omp) and no Muse path
+- Muse Code subscription login has no plugin surface today, so sessions, models, Rich Chat are all absent
+- Success: one AgentPlugin makes Muse a first-class CLI with doctor, modes, sandbox, and in-docker spike tests
+
+## Out of Scope
+
+- No PRD for this small feature (confirmed plan-only)
+- No account-switching beyond System login unless Muse plugin proves a folder login exists
+- No Rich Chat ACP until substrate (native_acp / muse-acp) is proven by a fixture
+- No production daemon changes outside dev-sandbox wiring
+
+## Requirements
+
+| # | Requirement |
+|---|-------------|
+| R1 | `CliId::Muse` is registered and `get_restore_command` returns `None` for a fresh session |
+| R2 | Rich Chat turn shows assistant text and a tool row over the existing chat WebSocket |
+| R3 | Terminal launch has no task text on argv; the task is a post-launch paste |
+| R4 | json→tty seals the watermark; tty→json imports new native history lines via `native_history_importer` when that store exists |
+| R5 | Reload resumes the same UUID via `session/load` (json) and `get_restore_command` resume flag (tmux) |
+| R6 | A captured subagent notification shows in the tray; with no fixture the tray stays hidden |
+| R7 | Doctor `plugin-muse` is Ok when `muse` is on PATH and Warn when it is not |
+| R8 | `docs/PLUGINS.md` and `docs/RICH-CHAT-ACP.md` list muse |
+| R9 | Mirror wire change (`domain.rs` + `types.ts`) in same commit |
+| R10 | Mount Muse subscription credentials from host via `/seed` so docker needs no login |
+| R11 | Seed/keep Muse home persistent via `scripts/dev-entrypoint.sh` so in-sandbox login survives recreate |
+| R12 | Execute remaining spike tests inside docker only via `docker exec -u vst` |
+| R13 | Show Muse System login plan usage and its provider-supplied reset time in Limits |
+| R14 | Show a separate pay-as-you-go meter when Muse reports a positive spend cap |
+
+- Source: `parth-bst/vibe-station@feat/grok-build:.vibekit/feature-plans/wip/grok/plan-grok.md` R1–R8 are regular harness features; Muse R1–R8 mirror them verbatim (Grok→Muse); R9–R12 are Muse sandbox specifics
+- R13/R14 mirror grok revision-1 R1/R2 (`feat/grok-build:.vibekit/feature-plans/wip/grok/revision-1-plan.md`); rev-1 robustness (partial readings kept, existing surfaces reused, never fake 0) is folded into D13 + Phase 4 verify, not separate requirements
+- R1 implementation: `rust/vst-types/src/domain.rs` (`CliId::Muse`, `as_str`, `FromStr`) + `rust/vst-agents/src/muse.rs` (`get_restore_command` → `None`)
+- R2 implementation: `muse.rs` ACP fixture (`muse acp` over stdio) streams assistant text + tool row; tmux-only until fixture passes
+
+## Change Map
+
+```
+rust/vst-types/src/
+  domain.rs              ~ CliId::Muse wire
+rust/vst-agents/src/
+  muse.rs                + plugin (create_muse_plugin)
+  muse_limits.rs         + limits probe (Phase 4)
+  registry.rs            ~ resolve_plugin + SUPPORTED_CLIS
+  lib.rs                 ~ pub mod muse, muse_limits
+rust/vst-routes/src/
+  modes.rs               ~ consume CliId parse
+rust/vst-daemon/src/
+  doctor.rs              ~ plugin-muse arm
+web-ui/src/api/
+  types.ts               ~ CliId wire union
+web-ui/src/lib/
+  cliNames.ts            ~ label for muse
+  modeIcon.ts            ~ icon for muse
+web-ui/src/components/limits/
+  limitsModel.ts         ~ muse provider label
+docs/
+  PLUGINS.md             ~ muse harness row
+  RICH-CHAT-ACP.md       ~ tmux-only identity row
+dev.Dockerfile           ~ BLOCKED: Meta-internal launcher, Linux host-bin only
+docker-compose.dev.yml   ~ /seed/muse-config + /seed/muse-data mounts
+scripts/
+  dev-entrypoint.sh      ~ persistent Muse home seeding
+  dev-sandbox.sh         ~ host-bin overlay + token read
+```
+
+| Today | After this plan |
+|-------|-----------------|
+| CliId has 7 variants, no Muse | CliId has 8 variants including Muse |
+| resolve_plugin panics on Muse | resolve_plugin returns Muse plugin via trait object |
+| Muse has no daemon plugin | muse.rs owns launch, env, prompt, ready-signal for Muse |
+| UI has no Muse mode/label | UI shows Muse in mode + model pickers with icon |
+| Dev image has no Muse binary | Linux host-bin provides `muse`; public Dockerfile pin blocked (Meta-internal) |
+| Muse login must happen inside docker | Host Muse subscription mounted read-only and seeded writable |
+| Tests run on host only | Spike tests run as vst inside container via docker exec |
+
+## Research
+
+- rust/vst-types/src/domain.rs:50 — CliId enum has 7 variants and `as_str`/`FromStr` mirrors wire strings; matches hand-inverse in web-ui/src/api/types.ts per AGENTS.md wire rule
+- rust/vst-agents/src/registry.rs:65 — SUPPORTED_CLIS is fixed [CliId; 7] and resolve_plugin matches exhaustively; ingest is one `SUPPORTED_CLIS + match` site
+- rust/vst-agents/src/plugin.rs:1 — AgentPlugin is the single extension point; calling code never branches on CliId after resolve_plugin
+- rust/vst-agents/src/claude.rs:1 — Required methods (`get_launch_command`, `get_environment`, `get_ready_signal`, `compose_launch_prompt`, `list_models`, `default_channel`); optionals default, so Muse ships minimal first
+- docker-compose.dev.yml:154 — Credentials arrive via read-only /seed/* mounts and are seeded writable by dev-entrypoint.sh; no binary is mounted from host on macOS
+- dev.Dockerfile:56 — Harnesses are pinned Linux TARGETARCH builds in-image; host binaries overlay only on Linux via dev-sandbox.sh generated overlay
+- scripts/dev-entrypoint.sh:106 — Persistent homes keep in-sandbox logins across --force-recreate; Muse needs the same treatment as codex cursor opencode
+- scripts/dev-sandbox.sh:296 — Rust binaries build inside rust:*-bookworm; glibc note forbids host cargo output for sandbox mounts
+- .vibekit/config.yaml:11 — reviewer gate is llm with max_iterations 2; chain end always stops regardless of gate
+- `muse usage --json` shape proven in docker 2026-12-07: `{allowance:{asOfMs,tier,weekly:{resetsAtMs,usedPercent},window:{resetsAtMs,usedPercent}},hint,reason,schemaVersion:1}` — weekly + window windows with provider reset times; NO spend/pay-as-you-go field in schemaVersion 1 (host `usage refresh failed (transient)` was transient)
+- rust/vst-agents/src/claude_limits.rs:1 — per-harness probe pattern: vendor-binary probe, tolerant `Value` navigation, failures folded into `LimitsResult.status`, never a fake 0; plugin hook is `get_limits()` (rust/vst-agents/src/plugin.rs:317, default Unsupported)
+- web-ui/src/components/limits/limitsModel.ts — shared provider-label owner for meters; LimitsBar/Popup are reused surfaces, never duplicated per harness
+- Root cause: Muse absence is not a UI gap, it is a missing CliId + plugin + vendor + credential path; all four must land together
+
+## Spike Findings (performed)
+
+- Host binary: `/home/parth/.local/bin/muse` — bash launcher, `Muse Code 1.4.25 (1.4.25-R9361.1)`, `MUSE_RELEASE_INFO` points at `lookaside.facebook.com` (Meta internal, not a public pinned artifact)
+- Subcommands observed: `muse acp` (ACP v1 over stdio), `muse exec` (headless + `--list-models`/`--json`), `muse auth`, `muse usage`, `muse schema`, `muse login/logout`
+- Credential: `~/.config/muse/auth.json` (`schema_version`, `providers`) + `settings.json` (`provider: meta`, `model: muse-ember-1.0`); launcher honours `MUSE_AUTH_PATH` else `$HOME/.config/muse/auth.json`; no API key, subscription only
+- Models verified on host: `muse exec --list-models` returns `muse-wonder-1.0`, `muse-ember-1.0`, `muse-spark-1.3`, `muse-spark-1.2` with no login prompt
+- Bulk state sized: `~/.local/share/muse` 27M (sessions/runtime excluded from seed), `~/.config/muse` 16K (seeded in full)
+- Sandbox state: `vibe-station-1-vst-dev-1` (7190) reused for spikes; `vibe-station` 7170 rebuild KILLED (bookworm cargo build done 21:53, then `up --build` stuck rebuilding the 7.5GB dev image — COPY layer invalidated; wrong tool for test spikes, see below)
+- Docker test path: `scripts/ci-local.sh` (`Dockerfile.ci`, no COPY, bind-mount + cached volumes, incremental) is the documented docker test route — not `dev-sandbox.sh up --build`, which is interactive-sandbox only
+- Fast spike method: `docker cp` launcher + `muse-bin-*` + `.muse-version` + auth into the RUNNING container (no rebuild); launcher resolves payload via `.muse-version` beside itself
+- In-docker results (`vibe-station-1-vst-dev-1`, as vst): `muse --version` → `Muse Code 1.4.25`; `exec --list-models` → 4 models (wonder/ember/spark-1.3/spark-1.2), no login prompt; `resume --help` takes UUID/`--last`; `acp --help` serves ACP v1 over stdio; `vst doctor` unchanged (7 harnesses, daemon running)
+- Noise: launcher tries to write `.muse-update-checked-at` beside itself (`/usr/local/bin`, root-owned) → set `MUSE_NO_AUTO_UPDATE=1` for clean spike output
+- Usage fixture (docker, as vst, 2026-12-07): text `Tier: Muse Code Everyday Usage / Window: 58% used, resets in 2h 48m / Weekly: 22% used, resets in 6d 2h`; JSON `{"allowance":{"asOfMs":1796680556894,"source":"mint","tier":"Muse Code Everyday Usage","weekly":{"resetsAtMs":1797206400000,"usedPercent":22},"window":{"resetsAtMs":1796690669000,"usedPercent":58}},"hint":null,"reason":null,"schemaVersion":1}` — R13 windows + reset times confirmed; R14 spend cap absent (meter stays hidden until a future shape reports one)
+- Grok R1/R2: sourced from `parth-bst/vibe-station@feat/grok-build:.vibekit/feature-plans/wip/grok/plan-grok.md` R1 (`CliId::Grok` + `get_restore_command` None) and R2 (Rich Chat assistant text + tool row); consolidated plan reuses that shape as Muse R1/R2, defers `supports_json`/ACP until fixture-proven, with `muse acp` as the Rich Chat candidate to fixture next
+
+## Architecture Diagram
+
+```mermaid
+flowchart LR
+    subgraph Client
+        UI[Web UI types.ts] -->|POST /api/modes { cli: "muse" }| API
+    end
+    subgraph Daemon
+        API[routes/modes.rs] -->|resolve_plugin| REG[registry.rs]
+        REG --> MUSE[muse.rs plugin]
+        MUSE -->|argv+env| PROC[vst-proc spawn]
+        MUSE -->|capabilities| UI
+    end
+    subgraph Sandbox
+        C[host ~/.local/bin/muse] -- overlay ro ro -- D[docker-compose.dev.yml /seed/muse-config + /seed/muse-data]
+        D --> E[dev-entrypoint.sh persistent cli-home/muse-config + cli-home/muse-data]
+    end
+```
+
+- Single-module escape does not apply (types + agents + UI + docker)
+- No new REST endpoint; existing modes/sessions paths accept `cli: "muse"` after wire mirror
+
+## Design Details
+
+### System Boundaries
+
+| Boundary | Fields + types | Errors | Source of truth |
+|----------|----------------|--------|-----------------|
+| UI ↔ Daemon modes | `GET /api/modes -> { modes: Mode[], supported_clis: CliId[] }`; `POST /api/modes { cli: "muse" }` | 400 INVALID_CLI for unknown cli; doctor names missing binary | Daemon `SUPPORTED_CLIS` + `resolve_plugin` |
+| Daemon ↔ Agent CLI process | `LaunchConfig { cwd: PathBuf, model: Option<String> } -> (argv, env)` | Spawn fails closed when binary missing; no silent fallback | `muse.rs` AgentPlugin methods |
+| Sandbox host ↔ Container | `/seed/muse-config -> /home/vst/.config/muse` and `/seed/muse-data -> /home/vst/.local/share/muse` read-only seeds; persistent stores at `cli-home/muse-config`, `cli-home/muse-data` | Missing seed skipped; in-sandbox login fallback; never read Keychain | docker-compose.dev.yml + dev-entrypoint.sh |
+| UI ↔ Wire types | `CliId` string union in types.ts mirrors domain.rs | Unknown cli rejected at parse; build fails on mismatch | `rust/vst-types/src/domain.rs` (hand-inverse) |
+
+### Critical User Journeys (CUJs)
+
+#### CUJ 1 — Create Muse session in sandbox
+
+```
+User opens New mode dialog in http://localhost:7170
+  → Picks Muse Code
+  → System calls POST /api/modes { cli: "muse" }
+  → Daemon resolves muse plugin, validates binary on PATH
+  → User starts session, sees terminal prompt
+  → Muse runs with mounted subscription, no login prompt
+```
+
+- **Error path:** missing binary → daemon 400 and doctor hint names pinned vendor install; never fake detected
+- **Edge case:** expired subscription → signed_out visible state, not silent blank; re-login is in-sandbox or host remount
+
+#### CUJ 2 — Run spike tests inside docker
+
+```
+Developer runs docker exec -u vst vibe-station-vst-dev-1 vst doctor
+  → Doctor checks Muse binary, auth file, adapters
+  → Developer runs docker exec -u vst vibe-station-vst-dev-1 cargo test -p vst-agents
+  → Spike probes (list-models, launch, ready-signal) run as vst
+  → Results read back on host via docker exec output
+```
+
+- **Error path:** root exec uses different tmux socket so tmux ls misses sessions; always `-u vst`
+- **Edge case:** port 7170 busy → pick next in 7100-7199; per-worktree volumes isolate state
+
+#### CUJ 3 — Limits meters
+
+```
+User opens Limits popup
+  → Sees Muse plan window with used percent + provider reset time
+  → Sees separate pay-as-you-go meter only when vendor reports a positive spend cap
+  → Otherwise no spend meter (failures fold into `LimitsResult.status`, never 0)
+```
+
+- **Error path:** usage probe fails → Muse window reads error/unknown, other harnesses unaffected
+- **Edge case:** transient failure → last-known reading kept, not blanked
+
+### Data Model
+
+| Entity | Field | Type | Constraints | Notes |
+|--------|-------|------|-------------|-------|
+| `SessionRecord` | `cli` via mode | `CliId` (existing) | Existing Zod/serde validation | New wire value `muse` only; no new column |
+| `ModeRecord` | `cli` | `CliId` (existing) | Existing uniqueness per mode id | Muse modes reuse existing table |
+| Container fs | `/home/vst/.config/muse` and `/home/vst/.local/share/muse` | symlinks to cli-home/muse-config, cli-home/muse-data | Persistent volume `vst-dev-data-vibe-station` | Seeded from `/seed/muse-config`, `/seed/muse-data` on each start, then writable |
+
+- **Relationships:** `Mode 1→N SessionRecord` unchanged
+- **Migration:** N — no persisted field added or renamed; serde(default) unaffected
+
+### API Contracts
+
+```
+GET /api/supported-clis
+  Response: { clis: ["claude","cursor","opencode","agy","codex","pi","omp","muse"] }
+  Errors: none
+
+POST /api/modes
+  Request: { cli: "muse", name: string, model?: string }
+  Response: { mode: ModeRecord }
+  Errors: 400 INVALID_CLI, 400 BINARY_NOT_FOUND
+
+GET /api/doctor or vst doctor
+  Response: plugin-muse Ok when muse on PATH (detected, version, auth) / Warn when not
+  Errors: none — unknown/unsupported/signed_out stay distinct
+```
+
+### Key Decisions
+
+#### Decision 1: Minimal plugin first, Rich Chat last
+
+- **Decision:** Ship the six required methods (`get_launch_command`, `get_environment`, `get_ready_signal`, `compose_launch_prompt`, `list_models`, `default_channel` = tmux) plus ONLY these optional hooks by exact name: `get_restore_command` (→ `None`), `supports_accounts` (false) + `accounts_unsupported_reason`, `capture_chat_id` + `refresh_chat_id_on_toggle` + `chat_established` (per omp.rs), `get_limits`, `native_history_importer` (`None` + why-not comment); `terminal_delivery` stays default `None`; defer `supports_json`, ACP session methods, `extract_file_effects` override (default stands)
+- **Rationale:** Smallest removable Muse slice that proves spawn + doctor + UI before substrate work
+- **Where:** `rust/vst-agents/src/muse.rs`, `rust/vst-agents/src/registry.rs`
+
+#### Decision 2: Subscription file, never API key
+
+- **Decision:** Treat Muse auth as subscription login at `~/.config/muse/auth.json` seeded from `/seed/muse-config` (+ `~/.local/share/muse` from `/seed/muse-data`); daemon plugin never reads credential files/keychains — only the `muse` launcher opens them; never inject API key env
+- **Rationale:** Muse Code uses subscription; sandbox seed matches dev-sandbox rule and keeps token out of argv/logs
+- **Where:** `docker-compose.dev.yml`, `scripts/dev-entrypoint.sh`, `rust/vst-agents/src/muse.rs`
+
+#### Decision 3: Linux host-bin only (Dockerfile pin blocked)
+
+- **Decision:** Linux host binary via generated overlay only when file exists; Dockerfile pinned install stays BLOCKED (Meta-internal launcher); macOS mounts nothing and runs signed-out until vendor ships a public artifact
+- **Rationale:** Avoids Mach-O ENOEXEC on macOS and empty-dir shadowing on missing host path; no public checksum to pin
+- **Where:** `scripts/dev-sandbox.sh`, `scripts/dev-entrypoint.sh`
+
+#### Decision 6: Regular terminal paste, bounded and silent
+
+- **Decision:** R3 paste goes through stdin buffer only, exact `=name:` target, sanitized 32KB body, only after two consecutive `Ready` reads via `TerminalDeliveryHandle`; `terminal_delivery: None` until the readiness fixture proves it
+- **Rationale:** Never answers approvals/trust, one FIFO per session, outcome fires once — see AGENTS.md terminal-delivery safety
+- **Where:** `rust/vst-agents/src/muse.rs` (plugin caps only; `delivery.rs` untouched)
+
+#### Decision 7: System login only
+
+- **Decision:** `supports_accounts: false` with `accounts_unsupported_reason` set; no `account_env`, no API-key env, no `merge_account_env` path for muse; System login only
+- **Rationale:** Keeps `vst-accounts` single-writer clean and avoids tmux argv key leak
+- **Where:** `rust/vst-agents/src/muse.rs`
+
+#### Decision 4: Persistent home for in-sandbox login
+
+- **Decision:** Muse home is persistent (seed_persistent_home) not one-shot container-fs seed
+- **Rationale:** Survives --force-recreate that every `dev-sandbox.sh up` does; matches codex/cursor/opencode pattern
+- **Where:** `scripts/dev-entrypoint.sh`
+
+#### Decision 5: Wire and display mirrors in same commit
+
+- **Decision:** domain.rs, types.ts, cliNames.ts, modeIcon.ts change together; per AGENTS.md hand-mirrored wire rule
+- **Rationale:** Prevents UI/daemon drift that 404s at root instead of 401 on /api
+- **Where:** `rust/vst-types/src/domain.rs`, `web-ui/src/api/types.ts`
+
+#### Decision 8: No thread-local staging (grok review #1)
+
+- **Decision:** Effort via `build_spec` args; rules via first prompt block; no `thread_local!` maps (`LaunchConfig` carries no effort field today — launch passes `--model` only; no `-m` short flag exists)
+- **Rationale:** Per-session isolation under cached connections and retries — see [review #1](https://github.com/parth-bst/vibe-station/pull/8)
+- **Where:** `rust/vst-agents/src/muse.rs`
+
+#### Decision 9: Terminal-started chat id (grok review #2)
+
+- **Decision:** Implement `capture_chat_id`, `refresh_chat_id_on_toggle`, `chat_established` like `omp.rs`; mint id up front if flag exists
+- **Rationale:** Restore and tty→json import depend on it — see [review #2](https://github.com/parth-bst/vibe-station/pull/8)
+- **Where:** `rust/vst-agents/src/muse.rs`
+
+#### Decision 10: Never edit user config (grok review #4)
+
+- **Decision:** Never rewrite `~/.config/muse/*`; handle trust via flag or dialog, atomically via library if file write is unavoidable
+- **Rationale:** AGENTS.md Vendors rule — see [review #4](https://github.com/parth-bst/vibe-station/pull/8)
+- **Where:** `rust/vst-agents/src/muse.rs`
+
+#### Decision 11: Hook namespace (grok review #5)
+
+- **Decision:** No shared `.claude/vibe-recorder.sh`; muse-owned hook name or none; guard non-object JSON
+- **Rationale:** Prevents clobbering claude recorder — see [review #5](https://github.com/parth-bst/vibe-station/pull/8)
+- **Where:** `rust/vst-agents/src/muse.rs`
+
+#### Decision 12: Channel parity (grok reviews #6–#9)
+
+- **Decision:** System-prompt semantics identical across channels; isolation flag if shared mode exists; importer tail-line safe; docs + `vst-cli` doctor binary list updated
+- **Rationale:** Avoids grok review 6–9 repeats — see [review #6](https://github.com/parth-bst/vibe-station/pull/8)
+- **Where:** `rust/vst-agents/src/muse.rs`, `docs/PLUGINS.md`, `docs/RICH-CHAT-ACP.md`
+
+#### Decision 13: Limits via get_limits probe (grok rev-1 R1/R2)
+
+- **Decision:** Implement `get_limits()` for Muse backed by a `muse usage --json` probe parsed in a new `muse_limits.rs` as `interpret_muse_response(Value) -> LimitsResult` (pure, tolerant `Value` navigation; failures fold into `LimitsResult.status`, never a fake 0); reuse the existing scheduler + `LimitsBar`/`LimitsPopup` via `limitsModel.ts` provider label; pay-as-you-go window only on a positive reported cap (absent in schemaVersion 1 — parser tolerates its future appearance)
+- **Rationale:** Mirrors grok rev-1 R1/R2 plus its robustness (partial readings kept, surfaces reused); shape proven in docker (weekly+window windows, no spend field), so Phase 4 converts the recorded fixture into the parser
+- **Where:** `rust/vst-agents/src/muse_limits.rs` (new), `rust/vst-agents/src/muse.rs`, `web-ui/src/components/limits/limitsModel.ts`
+
+## Risks / Open Questions
+
+| # | Question | Notes |
+|---|----------|-------|
+| 1 | Exact Muse binary name and Linux artifact URL? | **Answered:** `~/.local/bin/muse` bash launcher, version 1.4.25; `lookaside.facebook.com` is Meta-internal — Linux host-bin mount only, no public Dockerfile pin |
+| 2 | Where does Muse subscription live on Linux host? | **Answered:** `~/.config/muse/auth.json` (+ `settings.json`, `trust.json`); launcher honours `MUSE_AUTH_PATH` |
+| 3 | Does Muse speak ACP or stream-json for Rich Chat? | **Answered:** `muse acp` serves ACP v1 over stdio; start tmux-only, fixture `acp` before enabling json; `exec --list-models` verified (4 models) |
+| 4 | Does Muse need tmux_key_safe launch for key file? | **Answered:** No — file auth needs no env; keep env empty unless docker spike proves otherwise |
+
+## Implementation Phases
+
+### Phase 1 — Spikes and sandbox standup (docker only)
+
+- [x] **1.1** Discover Muse binary/auth on host (Meta-internal launcher, no public pin — Linux host-bin only)
+- [x] **1.2** Mount host Muse subscription read-only at `/seed/muse-config` + `/seed/muse-data`; persistent homes in `scripts/dev-entrypoint.sh`
+- [x] **1.3** Add Linux host-bin overlay for Muse in `scripts/dev-sandbox.sh` when host binary exists
+- [x] **1.4** Spikes run in existing `vibe-station-1-vst-dev-1` (7190) via `docker cp` seeding — no rebuild; 7170 rebuild killed (wrong tool for spikes)
+- [x] **1.5** Docker-only spikes in `vibe-station-1-vst-dev-1`: `muse --version` (1.4.25), `muse --help`, `muse resume --help` (UUID/`--last`), `muse exec --list-models` (4 models), `muse acp --help` (ACP v1), auth-presence probe
+
+**Verify phase 1:**
+- [x] **1.T1** Integration — `vibe-station-1-vst-dev-1` up 46h on 7190; daemon healthy per `vst doctor`
+- [x] **1.T2** Integration — `/home/vst/.config/muse` holds `auth.json`/`settings.json`/`trust.json` (vst-owned); `muse --version` + `exec --list-models` need no login prompt
+- [x] **1.T3** Regression — `vst doctor` lists claude/cursor/opencode/agy/codex/pi/omp unchanged, daemon running
+
+### Phase 2 — Daemon plugin + wire
+
+- [x] **2.1** Add `CliId::Muse` in rust/vst-types/src/domain.rs (`as_str`, `FromStr`); bump SUPPORTED_CLIS to 8 in rust/vst-agents/src/registry.rs (+ `NormalizedEventProvider::Muse` arms in the four exhaustive provider matches)
+- [x] **2.2** Create rust/vst-agents/src/muse.rs with required methods; register in lib.rs and resolve_plugin
+- [x] **2.3** Mirror wire in web-ui/src/api/types.ts (`NormalizedEventProvider` union += `'muse'` — `CliId` is a dynamic string from `/supported-clis`, no static union); add label in web-ui/src/lib/cliNames.ts and icon in web-ui/src/lib/modeIcon.ts
+- [x] **2.4** Add muse plugin tests in rust/vst-agents/tests/registry_plugins.rs (json-default invariant, parse, resolve) + modes route tests in modes_and_open.rs
+
+**Verify phase 2:**
+- [x] **2.T1** Unit — `rust/vst-agents/tests/registry_plugins.rs::muse_*`: `resolve_plugin(Muse)` non-panicking; `CliId::from_str("muse")` round-trips; json-default invariant holds (106 passed, orchestrator re-ran)
+- [x] **2.T2** Unit — `registry_plugins.rs::muse_*`: `get_launch_command` argv carries no task text; `get_environment` empty for a temp cwd (orchestrator re-ran)
+- [x] **2.T3** Integration — `rust/vst-routes/tests/modes_and_open.rs::muse_*`: `POST /api/modes { cli: "muse" }` 200; `GET /api/supported-clis` contains muse (22 passed, orchestrator re-ran; `cargo check --workspace --all-targets` clean incl. new `doctor.rs` arm)
+
+### Phase 3 — In-docker spike tests + doctor + UI check
+
+- [ ] **3.1** Extend doctor to report Muse detected/version/auth distinctly (unknown/unsupported/signed_out) without fake 0
+- [ ] **3.2** Run full spike suite inside docker only: `docker exec -u vst ... cargo test -p vst-agents -p vst-types`, `docker exec -u vst ... vst doctor`
+- [ ] **3.3** Drive one tmux Muse session end-to-end in http://localhost:7170 and verify ready-signal/prompt appears
+- [ ] **3.4** Screenshot Muse mode picker + session at .vibekit/feature-plans/pending/muse/screenshots/
+- [ ] **3.5** web-ui leftovers: `web-ui/src/api/mock.ts` `getSupportedClis`/model-list muse entries; `ModeIcon.tsx` ICONS registration (fallback glyph until verified brand SVG); daemon icon-acceptance test (modes create with icon `muse`)
+
+**Verify phase 3:**
+- [ ] **3.T1** Integration — `vst doctor` (`rust/vst-daemon/src/doctor.rs` `plugin-muse` arm): Muse detected with real version and auth state
+- [ ] **3.T2** Integration (manual, New mode dialog) — Muse session: prompt renders; no double-input or ghost stream after fullscreen toggle
+- [ ] **3.T3** Regression (manual) — claude flow: existing claude session still launches and Rich Chat path unchanged
+- [ ] **3.T4** Unit — mock/model-list tests pass; muse icon renders (fallback glyph until brand SVG)
+
+### Phase 4 — Limits meters (grok rev-1 R1/R2)
+
+- 4.1 gates 4.2/4.3 — no parser or meter contract is fixed before the shape fixture exists; D13/CUJ 3 meter fields stay conditional until 4.1 lands
+- [x] **4.1** Spike `muse usage` output shape (flags? `--json`?) + spend-cap presence + reset-time field, in docker as vst; record fixture or document transient-failure cause
+- [ ] **4.2** New `rust/vst-agents/src/muse_limits.rs`: pure tolerant parser → plan window + reset time; wire `get_limits()` in `muse.rs`; export in `lib.rs`
+- [ ] **4.3** `limitsModel.ts` provider label for muse; pay-as-you-go window only on positive reported cap; reuse LimitsBar/Popup, no new surfaces
+
+**Verify phase 4:**
+- [x] **4.T1** Spike — usage shape captured as fixture (or transient cause documented); spend-cap presence boolean recorded
+- [ ] **4.T2** Unit — `rust/vst-agents/tests/limits_probes.rs::muse_*`: plan window + reset time from fixture; unknown/empty shape → NoData/Error, never 0
+- [ ] **4.T3** Integration — Limits popup shows Muse plan window + reset time; spend meter appears only with positive cap
+- [ ] **4.T4** Regression — claude/codex/agy meters unchanged
+
+## Files & Phase Impact
+
+| File | Status | Phase | Description / Contract Change |
+|------|--------|-------|-------------------------------|
+| `rust/vst-types/src/domain.rs` | **Modified** | 2.1 | Contract: `CliId::Muse` + `as_str="muse"` |
+| `rust/vst-agents/src/muse.rs` | **New** | 2.2+4.2 | Contract: `create_muse_plugin() -> MusePlugin`, six required methods (4.2 adds `get_limits` wiring); list-models keeps only `muse-`-prefixed ids (review fix) · Owns: nothing (pure spawn spec) |
+| `rust/vst-agents/src/registry.rs` | **Modified** | 2.1 | Contract: `SUPPORTED_CLIS [CliId; 8]`, `resolve_plugin(Muse)` |
+| `rust/vst-agents/src/json_agent_chat.rs` | **Modified** | 2.1 | `NormalizedEventProvider::Muse` arms (exhaustive provider matches) |
+| `rust/vst-agents/src/acp_run_turn.rs` | **Modified** | 2.1 | `NormalizedEventProvider::Muse` arm (exhaustive match) |
+| `rust/vst-agents/src/json_agent_session/mod.rs` | **Modified** | 2.1 | `NormalizedEventProvider::Muse` arm (exhaustive match) |
+| `rust/vst-agents/src/lib.rs` | **Modified** | 2.2+4.2 | Contract: `pub mod muse` (+ `pub mod muse_limits` in 4.2) |
+| `rust/vst-agents/src/muse_limits.rs` | **New** | 4.2 | Contract: pure parse `interpret_muse_response(Value) -> LimitsResult` · Owns: nothing (pure) |
+| `rust/vst-agents/tests/limits_probes.rs` | **Modified** | 4.2 | Muse parser fixture tests (verify 4.T2) |
+| `web-ui/src/components/limits/limitsModel.ts` | **Modified** | 4.3 | Provider label for muse; existing Bar/Popup reused |
+| `rust/vst-agents/tests/registry_plugins.rs` | **Modified** | 2.4 | New Muse resolve/parse tests |
+| `rust/vst-routes/src/sessions.rs` | **Modified** | 2.4 | `NormalizedEventProvider::Muse => CliId::Muse` arm (mechanical compile fix) |
+| `rust/vst-routes/tests/modes_and_open.rs` | **Modified** | 2.4 | Muse modes route tests (verify 2.T3) |
+| `web-ui/src/api/types.ts` | **Modified** | 2.3 | Contract: `NormalizedEventProvider` union += `'muse'` (`CliId` is a dynamic string from `/supported-clis`) |
+| `web-ui/src/lib/cliNames.ts` | **Modified** | 2.3 | Display label for muse |
+| `web-ui/src/lib/modeIcon.ts` | **Modified** | 2.3 | Icon mapping for muse |
+| `web-ui/src/api/mock.ts` | **Modified** | 3.5 | `getSupportedClis`/model-list muse entries (verify 3.T4) |
+| `docs/PLUGINS.md` | **Modified** | 2.2 | Muse harness row |
+| `docs/RICH-CHAT-ACP.md` | **Modified** | 2.2 | Identity row: tmux-only, unverified |
+| `dev.Dockerfile` | **Unchanged** | 1.1 | BLOCKED — Meta-internal launcher, no public pin |
+| `docker-compose.dev.yml` | **Modified** | 1.2 | `/seed/muse-config` + `/seed/muse-data` read-only mounts |
+| `scripts/dev-entrypoint.sh` | **Modified** | 1.2 | Persistent Muse home seeding |
+| `scripts/dev-sandbox.sh` | **Modified** | 1.3 | Linux host-bin overlay for Muse |
+| `rust/vst-daemon/src/doctor.rs` | **Modified** | 2.2+3.1 | `plugin-muse` name arm (2.2 compile fix) + detection/version/auth surfacing (3.1) |
+| `rust/vst-daemon/src/server.rs` | **Modified** | 2.4 | `handle_cli_models` muse arm (review fix: was falling through to Claude models) |
+| `rust/vst-routes/src/modes.rs` | **Modified** | 2.4 | `KNOWN_MODE_ICONS` 8→9 + muse (review fix: explicit icon was rejected) |
+| `rust/vst-types/src/rest/doctor_hints.rs` | **Modified** | 2.4 | `PLUGIN_MUSE` spec + hint map + ALL entry (review fix) |
+
+
