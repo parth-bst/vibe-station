@@ -509,7 +509,8 @@ export type NormalizedEventProvider =
   | "agy"
   | "codex"
   | "pi"
-  | "omp";
+  | "omp"
+  | "muse";
 
 export type NormalizedEventKind =
   | "session_init"
