@@ -17,5 +17,6 @@ pub(crate) fn provider_str(p: NormalizedEventProvider) -> String {
         NormalizedEventProvider::Pi => "pi".to_string(),
         NormalizedEventProvider::Omp => "omp".to_string(),
         NormalizedEventProvider::Muse => "muse".to_string(),
+        NormalizedEventProvider::Grok => "grok".to_string(),
     }
 }

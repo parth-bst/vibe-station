@@ -1112,6 +1112,7 @@ pub async fn run_doctor(store: &StoreHandle, tmux: &Tmux, paths: &Paths) -> Vec<
             vst_types::CliId::Pi => "pi",
             vst_types::CliId::Omp => "omp",
             vst_types::CliId::Muse => "muse",
+            vst_types::CliId::Grok => "grok",
         };
         let check_name = format!("plugin-{name}");
         let name_str = name.to_string();
