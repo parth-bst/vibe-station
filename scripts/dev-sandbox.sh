@@ -101,7 +101,16 @@ write_linux_hostbins_overlay() {
   local mounts=()
   [ -f "$opencode" ] && mounts+=("$opencode:/opt/host-bins/opencode")
   [ -f "$agy" ] && mounts+=("$agy:/opt/host-bins/agy")
-  [ -f "$muse" ] && mounts+=("$muse:/opt/host-bins/muse")
+  if [ -f "$muse" ]; then
+    mounts+=("$muse:/opt/host-bins/muse")
+    # muse is a launcher script: it resolves its payload (`muse-bin-*`) and
+    # version marker (`.muse-version`) beside its own realpath, so those
+    # siblings must be mounted too or the in-sandbox `muse` reports
+    # "installed binary is missing".
+    for f in "$(dirname "$muse")"/muse-bin-* "$(dirname "$muse")"/.muse-version*; do
+      [ -f "$f" ] && mounts+=("$f:/opt/host-bins/$(basename "$f")")
+    done
+  fi
   [ -n "$codex" ] && [ -f "$codex/bin/codex" ] && mounts+=("$codex:/opt/host-bins/codex-platform")
   # cursor-agent's launcher needs its bundled node + chunk files beside its
   # realpath, so mount the whole versions/ dir (see dev-entrypoint.sh).
