@@ -237,12 +237,10 @@ export function isResetImminent(
 }
 
 export function harnessLabel(harness: string): string {
-<<<<<<< HEAD
   if (harness === "claude") return "Claude";
   if (harness === "codex") return "Codex";
   if (harness === "muse") return "Muse Code";
   if (harness === "grok") return cliDisplayName(harness);
->>>>>>> 746a8983 (feat(ui): present Grok Build in agent and limits views)
   return harness.charAt(0).toUpperCase() + harness.slice(1);
 }
 

@@ -2,19 +2,15 @@ import { describe, it, expect } from "vitest";
 import { deriveModeIcon, isSessionModeMissing, sessionModeId } from "./modeIcon";
 
 describe("deriveModeIcon (mirrors daemon default_mode_icon)", () => {
-<<<<<<< HEAD
   it("uses the CLI's own icon for claude/cursor/agy/codex/pi/omp/muse/grok", () => {
->>>>>>> 746a8983 (feat(ui): present Grok Build in agent and limits views)
     expect(deriveModeIcon("claude", "opus")).toBe("claude");
     expect(deriveModeIcon("cursor", null)).toBe("cursor");
     expect(deriveModeIcon("agy", "Gemini 3.5 Flash")).toBe("agy");
     expect(deriveModeIcon("codex", null)).toBe("codex");
     expect(deriveModeIcon("pi", null)).toBe("pi");
-<<<<<<< HEAD
     expect(deriveModeIcon("muse", "muse-ember-1.0")).toBe("muse");
     expect(deriveModeIcon("muse", null)).toBe("muse");
     expect(deriveModeIcon("grok", "grok-4")).toBe("grok");
->>>>>>> 746a8983 (feat(ui): present Grok Build in agent and limits views)
   });
   it("omp is model-aware like opencode: deepseek (case-insensitive) else omp", () => {
     expect(deriveModeIcon("omp", "deepseek-local/DeepSeek-V4.1-Flash-1017")).toBe("deepseek");

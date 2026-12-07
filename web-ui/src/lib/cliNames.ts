@@ -8,10 +8,8 @@ const CLI_DISPLAY_NAMES: Record<string, string> = {
   codex: "Codex",
   pi: "Pi",
   omp: "oh-my-pi",
-<<<<<<< HEAD
   muse: "Muse Code",
   grok: "Grok Build",
->>>>>>> 746a8983 (feat(ui): present Grok Build in agent and limits views)
 };
 
 export function cliDisplayName(cli: string): string {
