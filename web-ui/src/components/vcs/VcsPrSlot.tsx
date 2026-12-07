@@ -2,6 +2,7 @@ import { ExternalLink, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRe
 import { useEffect, useState } from "react";
 import type { ApiInstance } from "@/api";
 import type { FileScope, PrInfo, PrStatus } from "@/api/types";
+import { requestForge } from "@/api/requestForge";
 
 /** Icon + label + modifier class for a PR's current status. */
 function prStatus(pr: PrInfo): { Icon: typeof GitPullRequest; label: string; modifier: string } {
@@ -11,21 +12,18 @@ function prStatus(pr: PrInfo): { Icon: typeof GitPullRequest; label: string; mod
   return { Icon: GitPullRequest, label: "Open", modifier: "open" };
 }
 
-/**
- * PR banner shown above the commit list when the worktree's branch has a
- * GitHub pull request (any state — open/draft/merged/closed). Renders
- * nothing while loading or when there's no PR/no GitHub remote, so it never
- * shows a "no PR" placeholder — the commit list is the primary content.
- */
+/** Show a pull or merge request above the commit list when one is available. */
 function PrBanner({ pr }: { pr: PrInfo }) {
   const { Icon, label, modifier } = prStatus(pr);
+  const forge = requestForge(pr.url);
+  const noun = forge === "GitLab" ? "MR" : "PR";
   return (
     <a
       className={`vcs-pr vcs-pr--${modifier}`}
       href={pr.url}
       target="_blank"
       rel="noreferrer noopener"
-      title={`Open PR #${pr.number} on GitHub`}
+      title={`Open ${noun} #${pr.number} on ${forge}`}
     >
       <Icon size={14} aria-hidden className="vcs-pr__icon" />
       <span className="vcs-pr__title" title={pr.title}>
@@ -59,15 +57,15 @@ export function prStatusMessage(
   }
   switch (prStatus.errorKind) {
     case "no_credentials":
-      return { text: "No GitHub credentials — run gh auth login" };
+      return { text: "No forge credentials — run gh auth login or glab auth login" };
     case "auth":
-      return { text: "GitHub token can't access this repo" };
+      return { text: "Forge token can't access this repo" };
     case "not_found":
       return { text: "Repo not visible to configured accounts" };
     case "transient":
       return { text: "PR lookup failed, retrying…" };
     case "unsupported":
-      return { text: "Unsupported GitHub host — PR status unavailable" };
+      return { text: "Unsupported forge host — PR/MR status unavailable" };
     default:
       return null;
   }
