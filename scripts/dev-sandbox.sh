@@ -87,6 +87,7 @@ COMPOSE_ARGS=(-f docker-compose.dev.yml)
 write_linux_hostbins_overlay() {
   local opencode="${OPENCODE_BIN:-$HOME/.opencode/bin/opencode}"
   local agy="${AGY_BIN:-$HOME/.local/bin/agy}"
+  local muse="${MUSE_BIN:-$HOME/.local/bin/muse}"
   local cursor="${CURSOR_AGENT_VERSIONS:-$HOME/.local/share/cursor-agent/versions}"
   # codex: the real binary is the static ELF inside the platform npm package's
   # vendor dir (with codex-resources/ siblings), NOT the Node.js launcher.
@@ -100,6 +101,7 @@ write_linux_hostbins_overlay() {
   local mounts=()
   [ -f "$opencode" ] && mounts+=("$opencode:/opt/host-bins/opencode")
   [ -f "$agy" ] && mounts+=("$agy:/opt/host-bins/agy")
+  [ -f "$muse" ] && mounts+=("$muse:/opt/host-bins/muse")
   [ -n "$codex" ] && [ -f "$codex/bin/codex" ] && mounts+=("$codex:/opt/host-bins/codex-platform")
   # cursor-agent's launcher needs its bundled node + chunk files beside its
   # realpath, so mount the whole versions/ dir (see dev-entrypoint.sh).
