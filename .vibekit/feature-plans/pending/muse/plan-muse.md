@@ -359,30 +359,30 @@ GET /api/doctor or vst doctor
 
 ### Phase 3 — In-docker spike tests + doctor + UI check
 
-- [ ] **3.1** Extend doctor to report Muse detected/version/auth distinctly (unknown/unsupported/signed_out) without fake 0
+- [x] **3.1** Extend doctor to report Muse detected/version/auth distinctly (unknown/unsupported/signed_out) without fake 0 (unit-verified; in-docker `vst doctor` E2E in 3.T1 pending sandbox rebuild)
 - [ ] **3.2** Run full spike suite inside docker only: `docker exec -u vst ... cargo test -p vst-agents -p vst-types`, `docker exec -u vst ... vst doctor`
 - [ ] **3.3** Drive one tmux Muse session end-to-end in http://localhost:7170 and verify ready-signal/prompt appears
 - [ ] **3.4** Screenshot Muse mode picker + session at .vibekit/feature-plans/pending/muse/screenshots/
-- [ ] **3.5** web-ui leftovers: `web-ui/src/api/mock.ts` `getSupportedClis`/model-list muse entries; `ModeIcon.tsx` ICONS registration (fallback glyph until verified brand SVG); daemon icon-acceptance test (modes create with icon `muse`)
+- [x] **3.5** web-ui leftovers: `web-ui/src/api/mock.ts` `getSupportedClis`/model-list muse entries (+ `mockAccounts.ts` CAPABILITIES, agy precedent); `ModeIcon.tsx` fallback glyph pinned by test (ICONS/brand SVG still missing — no asset invented); daemon icon-acceptance test (modes create with icon `muse` green)
 
 **Verify phase 3:**
 - [ ] **3.T1** Integration — `vst doctor` (`rust/vst-daemon/src/doctor.rs` `plugin-muse` arm): Muse detected with real version and auth state
 - [ ] **3.T2** Integration (manual, New mode dialog) — Muse session: prompt renders; no double-input or ghost stream after fullscreen toggle
 - [ ] **3.T3** Regression (manual) — claude flow: existing claude session still launches and Rich Chat path unchanged
-- [ ] **3.T4** Unit — mock/model-list tests pass; muse icon renders (fallback glyph until brand SVG)
+- [x] **3.T4** Unit — mock/model-list tests pass (vitest 140 incl. mock 82 + ModeIcon; modes 22 green, orchestrator re-ran); fallback glyph pinned by test
 
 ### Phase 4 — Limits meters (grok rev-1 R1/R2)
 
 - 4.1 gates 4.2/4.3 — no parser or meter contract is fixed before the shape fixture exists; D13/CUJ 3 meter fields stay conditional until 4.1 lands
 - [x] **4.1** Spike `muse usage` output shape (flags? `--json`?) + spend-cap presence + reset-time field, in docker as vst; record fixture or document transient-failure cause
-- [ ] **4.2** New `rust/vst-agents/src/muse_limits.rs`: pure tolerant parser → plan window + reset time; wire `get_limits()` in `muse.rs`; export in `lib.rs`
-- [ ] **4.3** `limitsModel.ts` provider label for muse; pay-as-you-go window only on positive reported cap; reuse LimitsBar/Popup, no new surfaces
+- [x] **4.2** New `rust/vst-agents/src/muse_limits.rs`: pure tolerant parser → plan window + reset time (weekly `weekly`, window `window`, cadence None + absolute resetsAt); wire `get_limits()` in `muse.rs`; export in `lib.rs`
+- [x] **4.3** `limitsModel.ts` provider label for muse (`harnessLabel` → "Muse Code" + test); pay-as-you-go window only on positive reported cap; reuse LimitsBar/Popup, no new surfaces
 
 **Verify phase 4:**
 - [x] **4.T1** Spike — usage shape captured as fixture (or transient cause documented); spend-cap presence boolean recorded
-- [ ] **4.T2** Unit — `rust/vst-agents/tests/limits_probes.rs::muse_*`: plan window + reset time from fixture; unknown/empty shape → NoData/Error, never 0
+- [x] **4.T2** Unit — `rust/vst-agents/tests/limits_probes.rs::muse_*`: plan window + reset time from fixture; unknown/empty shape → NoData/Error, never 0 (25 passed incl. override test, orchestrator re-ran)
 - [ ] **4.T3** Integration — Limits popup shows Muse plan window + reset time; spend meter appears only with positive cap
-- [ ] **4.T4** Regression — claude/codex/agy meters unchanged
+- [x] **4.T4** Regression — claude/codex/agy meters unchanged (full vst-agents + vst-types suites green, orchestrator re-ran)
 
 ## Files & Phase Impact
 
@@ -405,6 +405,7 @@ GET /api/doctor or vst doctor
 | `web-ui/src/lib/cliNames.ts` | **Modified** | 2.3 | Display label for muse |
 | `web-ui/src/lib/modeIcon.ts` | **Modified** | 2.3 | Icon mapping for muse |
 | `web-ui/src/api/mock.ts` | **Modified** | 3.5 | `getSupportedClis`/model-list muse entries (verify 3.T4) |
+| `web-ui/src/api/mockAccounts.ts` | **Modified** | 3.5 | Muse CAPABILITIES entry (agy precedent) |
 | `docs/PLUGINS.md` | **Modified** | 2.2 | Muse harness row |
 | `docs/RICH-CHAT-ACP.md` | **Modified** | 2.2 | Identity row: tmux-only, unverified |
 | `dev.Dockerfile` | **Unchanged** | 1.1 | BLOCKED — Meta-internal launcher, no public pin |
