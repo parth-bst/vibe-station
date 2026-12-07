@@ -8,6 +8,7 @@ const CLI_DISPLAY_NAMES: Record<string, string> = {
   codex: "Codex",
   pi: "Pi",
   omp: "oh-my-pi",
+  muse: "Muse Code",
 };
 
 export function cliDisplayName(cli: string): string {

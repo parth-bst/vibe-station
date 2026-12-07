@@ -3,7 +3,7 @@
 //! Covers:
 //! - Modes:
 //!   - `load_modes`, `resolve_mode_id`, `json_unsupported_cli`, `find_mode`
-//!   - `GET /supported-clis` (returns all 6 CLIs with defaults, capabilities, native history support)
+//!   - `GET /supported-clis` (returns all 8 CLIs with defaults, capabilities, native history support)
 //!   - `GET /cli-models?cli=` (caches results with TTL, deduplicates concurrent requests)
 //!   - `GET /modes` (lists all modes from file/cache)
 //!   - `POST /modes` (validation: name 1-64, context <= 10000 (empty allowed), model <= 100, conflict 409, max 20 400, broadcasts `ModeCreated`)
@@ -109,7 +109,7 @@ async fn test_modes_supported_clis_and_models() {
     let routes = ModeRoutes::new(store, broadcaster);
 
     let supported = routes.list_supported_clis().await;
-    assert_eq!(supported.len(), 7);
+    assert_eq!(supported.len(), 8);
 
     let claude = supported.iter().find(|s| s.id == CliId::Claude).unwrap();
     // claude has no hardcoded default model (the adapter/account default applies).
@@ -178,6 +178,37 @@ async fn test_modes_supported_clis_and_models() {
     // Second call should hit the cache immediately
     let cached = routes.resolve_cli_models(CliId::Claude).await;
     assert_eq!(models.models, cached.models);
+}
+
+#[tokio::test]
+async fn muse_supported_cli_and_mode_create() {
+    let dir = tempdir().unwrap();
+    let store = StoreHandle::open(dir.path().join("vibe-station.db")).unwrap();
+    let routes =
+        ModeRoutes::new(store, Broadcaster::new(16)).with_modes_file(dir.path().join("modes.json"));
+
+    // `GET /supported-clis` contains muse (tmux-only until the ACP fixture lands).
+    let supported = routes.list_supported_clis().await;
+    let muse = supported
+        .iter()
+        .find(|s| s.id == CliId::Muse)
+        .expect("supported-clis contains muse");
+    assert_eq!(muse.default_channel, vst_types::Channel::Tmux);
+    assert!(!muse.supports_json);
+
+    // `POST /modes { cli: "muse" }` accepts the new wire value.
+    let created = routes
+        .create_mode(CreateModeBody {
+            name: "Muse Code".to_string(),
+            cli: CliId::Muse,
+            context: String::new(),
+            preset_id: None,
+            model: None,
+            icon: None,
+        })
+        .await
+        .expect("create_mode accepts cli muse");
+    assert_eq!(created.cli, CliId::Muse);
 }
 
 #[tokio::test]

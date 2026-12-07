@@ -7509,7 +7509,7 @@ fn cli_name(cli: vst_types::CliId) -> &'static str {
 }
 
 /// Map a live JSON agent's `NormalizedEventProvider` back to a `CliId` for the
-/// resume mode-fallback (the two enums share the same six variants).
+/// resume mode-fallback (the two enums share the same eight variants).
 fn provider_to_cli(p: NormalizedEventProvider) -> CliId {
     match p {
         NormalizedEventProvider::Claude => CliId::Claude,
@@ -7519,6 +7519,7 @@ fn provider_to_cli(p: NormalizedEventProvider) -> CliId {
         NormalizedEventProvider::Codex => CliId::Codex,
         NormalizedEventProvider::Pi => CliId::Pi,
         NormalizedEventProvider::Omp => CliId::Omp,
+        NormalizedEventProvider::Muse => CliId::Muse,
     }
 }
 
