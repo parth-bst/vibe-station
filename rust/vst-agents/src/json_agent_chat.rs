@@ -53,6 +53,7 @@ pub fn cli_id_to_provider(id: CliId) -> NormalizedEventProvider {
         CliId::Codex => NormalizedEventProvider::Codex,
         CliId::Pi => NormalizedEventProvider::Pi,
         CliId::Omp => NormalizedEventProvider::Omp,
+        CliId::Grok => NormalizedEventProvider::Grok,
     }
 }
 
@@ -65,6 +66,7 @@ fn provider_to_cli_id(p: NormalizedEventProvider) -> CliId {
         NormalizedEventProvider::Codex => CliId::Codex,
         NormalizedEventProvider::Pi => CliId::Pi,
         NormalizedEventProvider::Omp => CliId::Omp,
+        NormalizedEventProvider::Grok => CliId::Grok,
     }
 }
 
@@ -1102,7 +1104,14 @@ pub async fn read_session_meta(
         model_overridden: ctx.session.model_override.is_some(),
     };
     let meta: TranscriptMeta = read_meta_from_data_dir(&session_data_dir_for(ctx), &ctx.session.id);
-    build_meta_from_store_meta(&opts, &meta)
+    let mut result = build_meta_from_store_meta(&opts, &meta);
+    if resolve_plugin(provider_to_cli_id(cli))
+        .acp_context_probe()
+        .is_some()
+    {
+        result.usage = None;
+    }
+    result
 }
 
 #[cfg(test)]
