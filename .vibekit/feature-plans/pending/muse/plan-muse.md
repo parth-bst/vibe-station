@@ -48,9 +48,9 @@ RULES — read before writing or implementing:
 | # | Requirement |
 |---|-------------|
 | R1 | `CliId::Muse` is registered and `get_restore_command` returns `None` for a fresh session |
-| R2 | Rich Chat turn shows assistant text and a tool row over the existing chat WebSocket |
+| R2 | Rich Chat turn shows assistant text and a tool row over the existing chat WebSocket — **moved to R15** (Phase 5 governs; this row is not a separate acceptance) |
 | R3 | Terminal launch has no task text on argv; the task is a post-launch paste |
-| R4 | json→tty seals the watermark; tty→json imports new native history lines via `native_history_importer` when that store exists |
+| R4 | json→tty seals the watermark; tty→json imports new native history lines via `native_history_importer` when that store exists — **moved to R16** (Phase 5 governs; this row is not a separate acceptance) |
 | R5 | Reload resumes the same UUID via `session/load` (json) and `get_restore_command` resume flag (tmux) |
 | R6 | A captured subagent notification shows in the tray; with no fixture the tray stays hidden |
 | R7 | Doctor `plugin-muse` is Ok when `muse` is on PATH and Warn when it is not |
@@ -63,11 +63,13 @@ RULES — read before writing or implementing:
 | R14 | Show a separate pay-as-you-go meter when Muse reports a positive spend cap |
 | R15 | Rich Chat turn runs over `muse acp` (ACP v1 stdio): assistant text + tool rows stream over the existing chat WebSocket |
 | R16 | tty→json toggle imports new native history lines via `native_history_importer` (muse `session.jsonl` store is readable) |
+| R17 | Rich Chat surfaces provider-reported ACP usage via the existing meter surfaces, fail-soft with no fake meter when absent |
 
 - Source: `parth-bst/vibe-station@feat/grok-build:.vibekit/feature-plans/wip/grok/plan-grok.md` R1–R8 are regular harness features; Muse R1–R8 mirror them verbatim (Grok→Muse); R9–R12 are Muse sandbox specifics
 - R13/R14 mirror grok revision-1 R1/R2 (`feat/grok-build:.vibekit/feature-plans/wip/grok/revision-1-plan.md`); rev-1 robustness (partial readings kept, existing surfaces reused, never fake 0) is folded into D13 + Phase 4 verify, not separate requirements
+- R17 mirrors grok revision-1 R4–R6 (`feat/grok-build:.vibekit/feature-plans/wip/grok/revision-1-plan.md`): provider-reported context/usage only, fail-soft, no fake meter; no muse ACP context extension is proven, so 5.1 records standard `usage_update` emission and R17 is N/A beyond that until a fixture shows one
 - R1 implementation: `rust/vst-types/src/domain.rs` (`CliId::Muse`, `as_str`, `FromStr`) + `rust/vst-agents/src/muse.rs` (`get_restore_command` → `None`)
-- R2 implementation: `muse.rs` ACP fixture (`muse acp` over stdio) streams assistant text + tool row; tmux-only until fixture passes
+- R2 implementation: moved to R15 — `muse.rs` ACP fixture (`muse acp` over stdio) streams assistant text + tool row; tmux-only until fixture passes
 
 ## Change Map
 
@@ -331,13 +333,13 @@ GET /api/doctor or vst doctor
 
 #### Decision 15: Fixture-gated `supports_json`, default channel stays Tmux
 
-- **Decision:** `supports_json()` flips to `true` only with a passing live `muse acp` fixture (initialize → session/new → prompt → EndTurn, `#[ignore]` + env-gated per `tests/acp_live.rs:11`); `default_channel()` stays `Tmux` (agy precedent: `agy.rs:257` defaults Tmux while `supports_json` is true); UI needs no change (`supported-clis` already advertises per-plugin `supports_json`, `modes.rs:477`)
+- **Decision:** `supports_json()` flips to `true` only with a passing live `muse acp` fixture (initialize → session/new → prompt → EndTurn, `#[ignore]` + `VST_MUSE_LIVE=1`-gated per 5.5); `default_channel()` stays `Tmux` (agy precedent: agy defaults Tmux while `supports_json` is true); UI needs no change (`supported-clis` already advertises per-plugin `supports_json`, `modes.rs:477`)
 - **Rationale:** Terminal paste path is proven, ACP is new — new modes default to the proven channel; toggle offers Rich Chat once the fixture passes
-- **Where:** `rust/vst-agents/src/muse.rs`, `rust/vst-agents/tests/acp_live.rs` (new ignored test) or docker spike log
+- **Where:** `rust/vst-agents/src/muse.rs`, `rust/vst-agents/tests/muse_acp_live.rs` (new ignored test) or docker spike log; existing `rust/vst-agents/tests/acp_live.rs` is a transport-only gating precedent (`#[ignore]` + `VST_ACP_LIVE_TESTS`), not a `run_turn` pattern
 
 #### Decision 16: Identity strategy decided by fixture, not by choice
 
-- **Decision:** Run the fixture, compare the ACP `session/new` id against `muse resume <uuid>` ids: equal ⇒ implement `acp_session_id_is_native() -> true` only (omp/agy `identical`); divergent ⇒ implement `capture_native_chat_id` (cursor `unavailable` + `supportsChannelResume: false`); never store an ACP id in `agentChatId`
+- **Decision:** Run the fixture, compare the ACP `session/new` id against `muse resume <uuid>` ids: equal ⇒ `identical` — implement `acp_session_id_is_native() -> true` AND `first_turn_session_init` storing that id in `agent_chat_id` (omp/agy precedent: in this branch the ACP id *is* the native id, so storing it is required); divergent ⇒ `unavailable` — implement `capture_native_chat_id` (cursor precedent) + `supports_json_to_terminal_resume() -> false`, and never store an ACP id in `agentChatId` as the native id when the two diverge
 - **Rationale:** AGENTS.md two-identities model — the coincidence is a per-CLI fact proven by fixture, never assumed
 - **Where:** `rust/vst-agents/src/muse.rs`, `docs/RICH-CHAT-ACP.md` (muse row updated from "fixture pending")
 
@@ -349,8 +351,8 @@ GET /api/doctor or vst doctor
 
 #### Decision 18: History importer from the proven session store
 
-- **Decision:** Implement `native_history_importer` over `~/.local/share/muse/sessions/**/<uuid>/session.jsonl` (same user-turn markers `muse.rs` already parses: `top_level_turn.run_origin`, `runtime.user_intent.*`), so tty→json toggle reports `historyImported: true`
-- **Rationale:** AGENTS.md prefers importing history for every harness; the store is already proven readable by `capture_chat_id`
+- **Decision:** Implement `native_history_importer` over `~/.local/share/muse/sessions/**/<uuid>/session.jsonl` (same user-turn markers `muse.rs` already parses: `top_level_turn.run_origin`, `runtime.user_intent.*`), so tty→json toggle reports `historyImported: true` when new lines import — and `historyImported: false` when the file is missing/corrupt or holds nothing new (5.4)
+- **Rationale:** AGENTS.md prefers importing history for every harness; user-turn markers are proven readable by `capture_chat_id` — assistant/tool payload mapping is proven separately by the 5.1 fixture before 5.4 relies on it
 - **Where:** `rust/vst-agents/src/muse_import.rs` (new, omp `omp_import.rs` precedent), `rust/vst-agents/src/muse.rs`
 
 ## Review (implementation, separate reviewer subagent)
@@ -420,22 +422,23 @@ GET /api/doctor or vst doctor
 - [ ] **4.T3** Integration — Limits popup shows Muse plan window + reset time; spend meter appears only with positive cap
 - [x] **4.T4** Regression — claude/codex/agy meters unchanged (full vst-agents + vst-types suites green, orchestrator re-ran)
 
-### Phase 5 — Rich Chat via `muse acp` (R15/R16, D14–D18)
+### Phase 5 — Rich Chat via `muse acp` (R15–R17, D14–D18)
 
-- [ ] **5.1** Live fixture first (docker, as vst, subscription login): `muse acp` initialize → session/new → one prompt → EndTurn; record sessionId shape, `session/load` support, and whether the ACP id equals a `muse resume <uuid>` id (D16 verdict: `identical` vs `unavailable`)
-- [ ] **5.2** `muse.rs`: `muse_acp_spec` (`command: "muse"`, `args: ["acp"]` + `--model` when set, D14) + `run_turn` via `run_turn_acp` + `supports_acp() -> true` + `format_skill_directive` reuse (D17)
-- [ ] **5.3** Flip `supports_json() -> true` ONLY on the 5.1 fixture; implement the D16 identity verdict (`acp_session_id_is_native` xor `capture_native_chat_id` + cursor-parity `supportsChannelResume: false`); default channel stays Tmux (D15); update `docs/RICH-CHAT-ACP.md` muse row + `docs/PLUGINS.md` row
-- [ ] **5.4** New `muse_import.rs`: `NativeHistoryImporter` over `session.jsonl` user-turn markers (D18); wire `native_history_importer()`; import-once semantics (watermark advance, no dupes on repeat import); missing/corrupt file → empty + unchanged watermark
-- [ ] **5.5** Ignored + env-gated live test (`VST_MUSE_LIVE=1`, `acp_live.rs:11` pattern): initialize → session/new → prompt → EndTurn; asserts assistant text + at least one tool row fixture shape where captured
-- [ ] **5.6** Manual E2E in sandbox: Rich Chat send shows text + tool row (R15); tty→json imports terminal turns once (R16); reload resumes same conversation both channels; tray stays hidden (R6 parity, no fixture → no tray)
+- [ ] **5.1** Live fixture first (docker, as vst, subscription login): `muse acp` initialize → session/new → one tool-forcing prompt (read a known file, e.g. `Cargo.toml` in cwd) → EndTurn; record sessionId shape, `session/load` support, standard `usage_update` emission (R17: pair present/absent), `session/request_permission` behaviour for the tool call, assistant/tool payload types in the resulting `session.jsonl`, and whether the ACP id equals a `muse resume <uuid>` id (D16 verdict: `identical` vs `unavailable`); fixture hygiene: synthetic/sanitized fixture only, session ids recorded as shapes not real ids, no account values or raw vendor output in logs/fixtures
+- [ ] **5.2** `muse.rs`: `muse_acp_spec` (`command: "muse"`, `args: ["acp"]` + `--model <id>` when set — position after `acp` per 5.T1, D14) + `run_turn` via `run_turn_acp` with `provider: NormalizedEventProvider::Muse`, `first_turn_session_init` per D16, `build_prompt_blocks` delivering the system prompt as a prompt block (Decision 12 channel parity: same system-prompt semantics as the terminal paste, never a config file), resume-id selection `acp_session_id` else `agent_chat_id`, spawn env incl. `MUSE_NO_AUTO_UPDATE=1` (keeps update notices off the JSON-RPC stdout) and no credential/API-key vars (D2), permission handling proven by 5.1 for unattended tool turns (never answer an approval the fixture does not prove safe) + `supports_acp() -> true` + `format_skill_directive` reuse (D17)
+- [ ] **5.3** Flip `supports_json() -> true` ONLY on the 5.1 fixture; implement the D16 identity verdict (`identical`: `acp_session_id_is_native() -> true` + `first_turn_session_init` stores the id in `agent_chat_id`; xor `unavailable`: `capture_native_chat_id` + `supports_json_to_terminal_resume() -> false` and no ACP id stored as native); default channel stays Tmux (D15); update `docs/RICH-CHAT-ACP.md` muse row + `docs/PLUGINS.md` row
+- [ ] **5.4** New `muse_import.rs`: `NativeHistoryImporter` over `session.jsonl` (D18) — locate via the existing `validated_stored_id`/`find_muse_session_file` path in `muse.rs` (confined, no symlink following; no fresh `sessions/**` walk), watermark = decimal 1-based line count, assistant/tool payload mapping as proven by the 5.1 fixture, partial final line (no trailing newline) left for the next import, bounds: skip files >512 MB and lines >8 MB (omp importer precedent), rewind: explicit N/A unless the 5.1 fixture shows rewind markers in `session.jsonl` (then supersede per that marker shape before landing); wire `native_history_importer()`; seal on json→tty via `current_cursor()` (returns the line count when the file exists, else `None`); import on tty→json via `import()` — missing/corrupt file ⇒ empty events + unchanged watermark (`next_watermark` = incoming watermark or `""`), `None` belongs only to `current_cursor()`; import-once semantics (watermark advance, no dupes on repeat import)
+- [ ] **5.5** Ignored + env-gated live test (`VST_MUSE_LIVE=1`, `tests/muse_acp_live.rs`; `tests/acp_live.rs` is the transport-only gating precedent): initialize → session/new → tool-forcing prompt (read a known file) → EndTurn; asserts assistant text AND at least one tool row unconditionally — a missing tool row is a phase blocker, not a pass; fixture hygiene as 5.1 (synthetic/sanitized, id shapes only, no account values in logs)
+- [ ] **5.6** Manual E2E in sandbox, branch-conditional on the D16 verdict: Rich Chat send shows text + tool row (R15); tty→json imports terminal turns once (R16); reload resumes the same conversation in json via `session/load` and in tmux via `get_restore_command`, EXCEPT a json→tty toggle under the `unavailable` verdict starts fresh by design (`supports_json_to_terminal_resume() -> false`) and that fresh start — not a resume — is the expected result; tray stays hidden (R6 parity, no fixture → no tray); context meter shows the provider pair only when 5.1 recorded a `usage_update`, otherwise no meter and Chat stays usable (R17)
 
 **Verify phase 5:**
-- [ ] **5.T1** Unit — `muse_acp_spec` args equal `["acp"]` (+ `--model <id>` when set), `command == "muse"`, cwd passthrough; no settings/config flags on argv (D8/D10)
-- [ ] **5.T2** Integration — 5.1 fixture passes live (initialize → session/new → prompt → EndTurn); D16 verdict recorded in plan before 5.3 flips anything
-- [ ] **5.T3** Unit — importer fixture yields user + assistant turns, re-import with returned watermark yields zero new events, missing file yields empty + `None` cursor
+- [ ] **5.T1** Unit — `muse_acp_spec` args equal `["acp"]` (+ `["--model", "<id>"]` after `acp` when set), `command == "muse"`, cwd passthrough; spawn env contains `MUSE_NO_AUTO_UPDATE=1` and no credential/API-key vars; no settings/config flags on argv (D8/D10)
+- [ ] **5.T2** Integration — 5.1 fixture passes live (initialize → session/new → tool-forcing prompt → EndTurn with a tool row); D16 verdict + `usage_update` presence + `request_permission` behaviour recorded in plan before 5.3 flips anything
+- [ ] **5.T3** Unit — importer fixture yields user + assistant turns, re-import with returned watermark yields zero new events, a partial final line is not consumed, missing file yields empty events + unchanged watermark from `import()` and `None` only from `current_cursor()`
 - [ ] **5.T4** Integration — `cargo test -p vst-agents --test registry_plugins` + `modes_and_open` green with `supports_json() == true` (channel-fallback matrix in `modes.rs:183-208` still holds: Tmux default unaffected)
 - [ ] **5.T5** Regression — full `vst-agents` + `vst-types` suites green; `cargo check --workspace --all-targets` clean
-- [ ] **5.T6** Manual — 5.6 E2E boxes checked (Rich Chat, toggle both ways, reload both channels, tray hidden)
+- [ ] **5.T6** Manual — 5.6 E2E boxes checked branch-conditionally (Rich Chat, toggle both ways, reload resumes in-channel; json→tty under `unavailable` starts fresh as the expected result; tray hidden)
+- [ ] **5.T7** Integration — R17: when 5.1 recorded a standard `usage_update`, the existing context meter shows the provider pair after establishment and after a completed turn (measured zero included); when absent, no meter is shown, no fake 0 is published, and Chat remains usable
 
 ## Files & Phase Impact
 
@@ -471,7 +474,7 @@ GET /api/doctor or vst doctor
 | `rust/vst-routes/src/modes.rs` | **Modified** | 2.4 | `KNOWN_MODE_ICONS` 8→9 + muse (review fix: explicit icon was rejected) |
 | `rust/vst-types/src/rest/doctor_hints.rs` | **Modified** | 2.4 | `PLUGIN_MUSE` spec + hint map + ALL entry (review fix) |
 | `rust/vst-agents/src/muse.rs` | **Modified** | 5.2+5.3 | Contract: `muse_acp_spec()`, `run_turn` → `run_turn_acp`, `supports_json/acp() -> true` (fixture-gated), D16 identity verdict, `format_skill_directive` · Owns: nothing |
-| `rust/vst-agents/src/muse_import.rs` | **New** | 5.4 | Contract: `NativeHistoryImporter::import` / `current_cursor` over `session.jsonl` per D18 · Owns: nothing (pure) |
+| `rust/vst-agents/src/muse_import.rs` | **New** | 5.4 | Contract: `NativeHistoryImporter::import` / `current_cursor` over `session.jsonl` per D18 (decimal line-count watermark, `validated_stored_id` locator, bounded read-only file I/O — not pure) · Owns: nothing |
 | `rust/vst-agents/src/lib.rs` | **Modified** | 5.4 | Contract: `pub mod muse_import` |
 | `rust/vst-agents/tests/muse_acp_live.rs` | **New** | 5.5 | Ignored + `VST_MUSE_LIVE=1`-gated live turn (initialize → session/new → prompt → EndTurn) |
 | `rust/vst-agents/tests/fixtures/muse/` | **New** | 5.4 | Importer fixture (`session.jsonl` with user-turn markers) |
