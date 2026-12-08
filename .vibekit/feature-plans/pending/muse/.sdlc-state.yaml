@@ -7,6 +7,6 @@ subfeatures:
     origin: planned
     mode: implementing
     last_completed: "4.T4"
-    awaiting_phase: implement
-    awaiting_artifact: .vibekit/feature-plans/pending/muse/plan-muse.md
-    impl_turn: {phase: 4, of: 4}
+    awaiting_phase: null
+    awaiting_artifact: null
+    impl_turn: {phase: 5, of: 5}

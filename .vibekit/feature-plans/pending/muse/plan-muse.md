@@ -40,7 +40,7 @@ RULES — read before writing or implementing:
 
 - No PRD for this small feature (confirmed plan-only)
 - No account-switching beyond System login unless Muse plugin proves a folder login exists
-- No Rich Chat ACP until substrate (native_acp / muse-acp) is proven by a fixture
+- No Rich Chat ACP until substrate (native_acp / muse-acp) is proven by a fixture — LIFTED by Phase 5 (`muse acp` serves ACP v1 over stdio; fixture still required before `supports_json` flips)
 - No production daemon changes outside dev-sandbox wiring
 
 ## Requirements
@@ -61,6 +61,8 @@ RULES — read before writing or implementing:
 | R12 | Execute remaining spike tests inside docker only via `docker exec -u vst` |
 | R13 | Show Muse System login plan usage and its provider-supplied reset time in Limits |
 | R14 | Show a separate pay-as-you-go meter when Muse reports a positive spend cap |
+| R15 | Rich Chat turn runs over `muse acp` (ACP v1 stdio): assistant text + tool rows stream over the existing chat WebSocket |
+| R16 | tty→json toggle imports new native history lines via `native_history_importer` (muse `session.jsonl` store is readable) |
 
 - Source: `parth-bst/vibe-station@feat/grok-build:.vibekit/feature-plans/wip/grok/plan-grok.md` R1–R8 are regular harness features; Muse R1–R8 mirror them verbatim (Grok→Muse); R9–R12 are Muse sandbox specifics
 - R13/R14 mirror grok revision-1 R1/R2 (`feat/grok-build:.vibekit/feature-plans/wip/grok/revision-1-plan.md`); rev-1 robustness (partial readings kept, existing surfaces reused, never fake 0) is folded into D13 + Phase 4 verify, not separate requirements
@@ -321,6 +323,36 @@ GET /api/doctor or vst doctor
 - **Rationale:** Mirrors grok rev-1 R1/R2 plus its robustness (partial readings kept, surfaces reused); shape proven in docker (weekly+window windows, no spend field), so Phase 4 converts the recorded fixture into the parser
 - **Where:** `rust/vst-agents/src/muse_limits.rs` (new), `rust/vst-agents/src/muse.rs`, `web-ui/src/components/limits/limitsModel.ts`
 
+#### Decision 14: Native `muse acp`, no adapter crate
+
+- **Decision:** Drive Rich Chat by spawning `muse acp` directly (omp precedent: `omp.rs:589` builds `AcpLaunchSpec { command: "omp", args: ["acp", ...] }`), NOT a new `vst-*-acp` leaf crate — claude/codex need Rust-port adapters only because their CLIs do not speak ACP; muse does
+- **Rationale:** One owner (`muse.rs` build_spec closure), zero new crates, zero new `vst-agents` dep edges — see AGENTS.md arch invariant
+- **Where:** `rust/vst-agents/src/muse.rs` (`run_turn`, `muse_acp_spec`)
+
+#### Decision 15: Fixture-gated `supports_json`, default channel stays Tmux
+
+- **Decision:** `supports_json()` flips to `true` only with a passing live `muse acp` fixture (initialize → session/new → prompt → EndTurn, `#[ignore]` + env-gated per `tests/acp_live.rs:11`); `default_channel()` stays `Tmux` (agy precedent: `agy.rs:257` defaults Tmux while `supports_json` is true); UI needs no change (`supported-clis` already advertises per-plugin `supports_json`, `modes.rs:477`)
+- **Rationale:** Terminal paste path is proven, ACP is new — new modes default to the proven channel; toggle offers Rich Chat once the fixture passes
+- **Where:** `rust/vst-agents/src/muse.rs`, `rust/vst-agents/tests/acp_live.rs` (new ignored test) or docker spike log
+
+#### Decision 16: Identity strategy decided by fixture, not by choice
+
+- **Decision:** Run the fixture, compare the ACP `session/new` id against `muse resume <uuid>` ids: equal ⇒ implement `acp_session_id_is_native() -> true` only (omp/agy `identical`); divergent ⇒ implement `capture_native_chat_id` (cursor `unavailable` + `supportsChannelResume: false`); never store an ACP id in `agentChatId`
+- **Rationale:** AGENTS.md two-identities model — the coincidence is a per-CLI fact proven by fixture, never assumed
+- **Where:** `rust/vst-agents/src/muse.rs`, `docs/RICH-CHAT-ACP.md` (muse row updated from "fixture pending")
+
+#### Decision 17: Skills + steering off until proven
+
+- **Decision:** Implement `format_skill_directive` (claude export reused, omp precedent `omp.rs:572`) so skill invocations format; leave `supports_mid_turn_steering` default `false`, `task_observations`/`acp_ext_notification_event` default (tray stays hidden), `extract_file_effects` default (ACP-generic + shell parser stand) until a fixture proves otherwise
+- **Rationale:** Smallest Rich Chat slice — tray/steering are separate fixtures, not this phase
+- **Where:** `rust/vst-agents/src/muse.rs`
+
+#### Decision 18: History importer from the proven session store
+
+- **Decision:** Implement `native_history_importer` over `~/.local/share/muse/sessions/**/<uuid>/session.jsonl` (same user-turn markers `muse.rs` already parses: `top_level_turn.run_origin`, `runtime.user_intent.*`), so tty→json toggle reports `historyImported: true`
+- **Rationale:** AGENTS.md prefers importing history for every harness; the store is already proven readable by `capture_chat_id`
+- **Where:** `rust/vst-agents/src/muse_import.rs` (new, omp `omp_import.rs` precedent), `rust/vst-agents/src/muse.rs`
+
 ## Review (implementation, separate reviewer subagent)
 
 - VERDICT: CLEAN — all invariants checked against the built code (argv hygiene, no credential/config access, no guessed sentinel, System-only accounts, mirrored wire strings, fail-closed model list, validated chat ids only, NoData-never-0 limits, exhaustive CliId matches); one non-blocking nit (no brand SVG yet, `◈` fallback documented in test)
@@ -388,6 +420,23 @@ GET /api/doctor or vst doctor
 - [ ] **4.T3** Integration — Limits popup shows Muse plan window + reset time; spend meter appears only with positive cap
 - [x] **4.T4** Regression — claude/codex/agy meters unchanged (full vst-agents + vst-types suites green, orchestrator re-ran)
 
+### Phase 5 — Rich Chat via `muse acp` (R15/R16, D14–D18)
+
+- [ ] **5.1** Live fixture first (docker, as vst, subscription login): `muse acp` initialize → session/new → one prompt → EndTurn; record sessionId shape, `session/load` support, and whether the ACP id equals a `muse resume <uuid>` id (D16 verdict: `identical` vs `unavailable`)
+- [ ] **5.2** `muse.rs`: `muse_acp_spec` (`command: "muse"`, `args: ["acp"]` + `--model` when set, D14) + `run_turn` via `run_turn_acp` + `supports_acp() -> true` + `format_skill_directive` reuse (D17)
+- [ ] **5.3** Flip `supports_json() -> true` ONLY on the 5.1 fixture; implement the D16 identity verdict (`acp_session_id_is_native` xor `capture_native_chat_id` + cursor-parity `supportsChannelResume: false`); default channel stays Tmux (D15); update `docs/RICH-CHAT-ACP.md` muse row + `docs/PLUGINS.md` row
+- [ ] **5.4** New `muse_import.rs`: `NativeHistoryImporter` over `session.jsonl` user-turn markers (D18); wire `native_history_importer()`; import-once semantics (watermark advance, no dupes on repeat import); missing/corrupt file → empty + unchanged watermark
+- [ ] **5.5** Ignored + env-gated live test (`VST_MUSE_LIVE=1`, `acp_live.rs:11` pattern): initialize → session/new → prompt → EndTurn; asserts assistant text + at least one tool row fixture shape where captured
+- [ ] **5.6** Manual E2E in sandbox: Rich Chat send shows text + tool row (R15); tty→json imports terminal turns once (R16); reload resumes same conversation both channels; tray stays hidden (R6 parity, no fixture → no tray)
+
+**Verify phase 5:**
+- [ ] **5.T1** Unit — `muse_acp_spec` args equal `["acp"]` (+ `--model <id>` when set), `command == "muse"`, cwd passthrough; no settings/config flags on argv (D8/D10)
+- [ ] **5.T2** Integration — 5.1 fixture passes live (initialize → session/new → prompt → EndTurn); D16 verdict recorded in plan before 5.3 flips anything
+- [ ] **5.T3** Unit — importer fixture yields user + assistant turns, re-import with returned watermark yields zero new events, missing file yields empty + `None` cursor
+- [ ] **5.T4** Integration — `cargo test -p vst-agents --test registry_plugins` + `modes_and_open` green with `supports_json() == true` (channel-fallback matrix in `modes.rs:183-208` still holds: Tmux default unaffected)
+- [ ] **5.T5** Regression — full `vst-agents` + `vst-types` suites green; `cargo check --workspace --all-targets` clean
+- [ ] **5.T6** Manual — 5.6 E2E boxes checked (Rich Chat, toggle both ways, reload both channels, tray hidden)
+
 ## Files & Phase Impact
 
 | File | Status | Phase | Description / Contract Change |
@@ -421,5 +470,12 @@ GET /api/doctor or vst doctor
 | `rust/vst-daemon/src/server.rs` | **Modified** | 2.4 | `handle_cli_models` muse arm (review fix: was falling through to Claude models) |
 | `rust/vst-routes/src/modes.rs` | **Modified** | 2.4 | `KNOWN_MODE_ICONS` 8→9 + muse (review fix: explicit icon was rejected) |
 | `rust/vst-types/src/rest/doctor_hints.rs` | **Modified** | 2.4 | `PLUGIN_MUSE` spec + hint map + ALL entry (review fix) |
+| `rust/vst-agents/src/muse.rs` | **Modified** | 5.2+5.3 | Contract: `muse_acp_spec()`, `run_turn` → `run_turn_acp`, `supports_json/acp() -> true` (fixture-gated), D16 identity verdict, `format_skill_directive` · Owns: nothing |
+| `rust/vst-agents/src/muse_import.rs` | **New** | 5.4 | Contract: `NativeHistoryImporter::import` / `current_cursor` over `session.jsonl` per D18 · Owns: nothing (pure) |
+| `rust/vst-agents/src/lib.rs` | **Modified** | 5.4 | Contract: `pub mod muse_import` |
+| `rust/vst-agents/tests/muse_acp_live.rs` | **New** | 5.5 | Ignored + `VST_MUSE_LIVE=1`-gated live turn (initialize → session/new → prompt → EndTurn) |
+| `rust/vst-agents/tests/fixtures/muse/` | **New** | 5.4 | Importer fixture (`session.jsonl` with user-turn markers) |
+| `docs/RICH-CHAT-ACP.md` | **Modified** | 5.3 | Muse row: D16 verdict (`identical` vs `unavailable`), resume path |
+| `docs/PLUGINS.md` | **Modified** | 5.3 | Muse row: Rich Chat via `muse acp` |
 
 
