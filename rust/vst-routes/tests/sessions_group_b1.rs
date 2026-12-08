@@ -87,6 +87,7 @@ fn make_session(id: &str, project_id: &str) -> SessionRecord {
 
 fn make_worktree(id: &str) -> WorktreeRecord {
     WorktreeRecord {
+        name_source: None,
         id: id.into(),
         name: None,
         branch: format!("branch-{id}"),
@@ -269,6 +270,7 @@ async fn delete_worktree_main_promotes_eligible_sibling_and_carries_pr() {
         error_kind: None,
         pr_branch: Some("branch-w1".into()),
         stale_since: None,
+        provider: None,
     });
     let mut other = make_session("s-other", "p1");
     other.worktree_id = Some("w1".into());

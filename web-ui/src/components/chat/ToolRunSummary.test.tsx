@@ -515,6 +515,24 @@ describe("toolRunSummaryPropsEqual (rich-chat-perf Phase 1, 1.T1)", () => {
   });
 });
 
+describe("ToolRunSummary — compact tool blocks", () => {
+  it("collapses edit diff rows by default when compact is on", () => {
+    mockCompactToolBlocks = true;
+    const tools = [
+      tool({
+        toolName: "Edit",
+        toolInput: { file_path: "/app/foo.ts", old_string: "a", new_string: "b" },
+        status: "completed",
+        diffs: [{ path: "/app/foo.ts", oldText: "a", newText: "b" }],
+      }),
+    ];
+    render(<ToolRunSummary tools={tools} live={false} />);
+    expect(document.querySelector(".diff-line")).toBeNull();
+    const entryHeader = document.querySelector(".file-edit__header") as HTMLElement;
+    fireEvent.click(entryHeader);
+    expect(document.querySelector(".diff-line")).toBeTruthy();
+  });
+});
 
 describe("ToolRunSummary — edit row diffstat badge", () => {
   it("shows +N/−N in the edit row header", () => {

@@ -434,11 +434,15 @@ export type CreateDraftSessionBody = {
   | { target: "global"; projectId?: never; worktreeId?: never }
 );
 
+/** Forge that produced a PR/MR status. Absent on rows written before the field existed. */
+export type ForgeProvider = "github" | "gitlab";
+
 /**
  * VCS outcome axis for a session's branch (mirror of daemon `PrStatus`,
  * `daemon/src/types.ts`) — orthogonal to `SessionState` (agent-activity
  * axis). Written exclusively by the daemon's PR poller.
  */
+
 export interface PrStatus {
   state: "none" | "draft" | "open" | "merged" | "closed";
   /** Present iff a PR exists (i.e. `state !== "none"`). */
@@ -464,6 +468,8 @@ export interface PrStatus {
    * Absent means the value is fresh.
    */
   staleSince?: string;
+  /** Forge that owns this status. Absent on older rows. */
+  provider?: ForgeProvider;
 }
 
 export type PrErrorKind =
@@ -2447,6 +2453,8 @@ export interface PrInfo {
   merged: boolean;
   draft: boolean;
   author: string | null;
+  /** Forge that served this lookup. Absent when an older daemon answered. */
+  provider?: ForgeProvider;
 }
 
 /** Mirrors daemon `PrLookupResult` (`daemon/src/services/github.ts`) — the
@@ -2793,7 +2801,7 @@ export interface SelfNameBody {
   name: string;
 }
 
-/** `POST /api/sessions/:id/self-name` success response.
+/** `POST /api/sessions/:id/self-name` success response (renames the session only).
  *  Mirrors `SelfNameResult` in `rust/vst-types/src/rest/self_name.rs`. */
 export interface SelfNameResult {
   ok: boolean;
@@ -2801,8 +2809,25 @@ export interface SelfNameResult {
   applied: boolean;
   /** The session name after the call. */
   name: string | null;
-  /** Set only when the worktree was renamed by THIS call. */
-  worktreeName: string | null;
   /** Present iff `applied === false`. */
   reason?: "already_named" | "user_named";
+}
+
+/** `POST /api/worktrees/:id/self-name` request body; `sessionId` is the caller.
+ *  Mirrors `WorktreeSelfNameBody` in `rust/vst-types/src/rest/self_name.rs`. */
+export interface WorktreeSelfNameBody {
+  name: string;
+  sessionId: string;
+}
+
+/** `POST /api/worktrees/:id/self-name` success response.
+ *  Mirrors `WorktreeSelfNameResult` in `rust/vst-types/src/rest/self_name.rs`. */
+export interface WorktreeSelfNameResult {
+  ok: boolean;
+  /** false ⇒ nothing changed; `reason` says why. */
+  applied: boolean;
+  /** The worktree name after the call. */
+  name: string | null;
+  /** Present iff `applied === false`. */
+  reason?: "already_named" | "user_named" | "not_main";
 }

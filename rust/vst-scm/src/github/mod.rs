@@ -3,8 +3,8 @@
 //! Behavior contract (poller-redesign plan, Decisions 7–9):
 //! - `get_remote_url` is a bounded `tokio::process` exec (5 s timeout,
 //!   `kill_on_drop(true)`); never a blocking `std::process`.
-//! - `classify_remote` resolves a remote URL to `Github` / `Unsupported` /
-//!   `NotGithub`: ssh aliases are resolved via `~/.ssh/config`, a GHE-like
+//! - `classify_resolved` resolves a remote URL to `Known(Github)` /
+//!   `Unsupported` / `Unknown`: ssh aliases are resolved via `~/.ssh/config`, a GHE-like
 //!   `github.<other-domain>` host is `Unsupported` (never silently treated as
 //!   github.com), and an unresolved `github-<acct>` alias keeps today's
 //!   "assume github.com" behaviour.
@@ -23,9 +23,8 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use thiserror::Error;
-
 pub mod auth;
+pub mod provider;
 
 use crate::remote::{RemoteClass, ScmRepo};
 
@@ -45,292 +44,47 @@ pub const MAX_ALIASES_PER_CHUNK: usize = 50;
 /// How many PR nodes to fetch per branch before filtering forks.
 pub const PR_NODES_PER_BRANCH: usize = 5;
 
-#[derive(Debug, Error)]
-pub enum GithubError {
-    #[error("HTTP error: {0}")]
-    Http(#[from] reqwest::Error),
-    #[error("git command error: {0}")]
-    Git(String),
-    /// The remote probe itself timed out / failed to spawn — transient, not a
-    /// statement about the repo (R1F-04).
-    #[error("git remote probe failed: {0}")]
-    RemoteProbe(String),
-    #[error("rate limited until {until_ms}ms")]
-    RateLimited { until_ms: u64 },
-    #[error("no GitHub remote found")]
-    NoGithubRemote,
-}
+pub use crate::remote::ScmQueryKey as Query;
 
-pub type GithubResult<T> = Result<T, GithubError>;
+use crate::outcome;
+use crate::outcome::{AccountMergedOutcome, Merged, PrData};
+use crate::remote::{ResolvedRemote, ScmProviderKind};
 
-/// A resolved GitHub remote (legacy helper).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GithubRemote {
-    pub host: String,
-    pub owner: String,
-    pub repo: String,
-}
-
-impl From<&ScmRepo> for GithubRemote {
-    fn from(repo: &ScmRepo) -> Self {
-        Self {
-            host: repo.host.clone(),
-            owner: repo.owner.clone(),
-            repo: repo.name.clone(),
-        }
-    }
-}
-
-/// One `(owner/repo, branch)` PR lookup.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Query {
-    pub owner: String,
-    pub repo: String,
-    pub branch: String,
-}
-
-impl Query {
-    pub fn new(
-        owner: impl Into<String>,
-        repo: impl Into<String>,
-        branch: impl Into<String>,
-    ) -> Self {
-        Self {
-            owner: owner.into(),
-            repo: repo.into(),
-            branch: branch.into(),
-        }
-    }
-
-    /// The merge key: `("owner/repo", branch)` — never branch alone.
-    pub fn key(&self) -> (String, String) {
-        (format!("{}/{}", self.owner, self.repo), self.branch.clone())
-    }
-}
-
-/// A single PR lookup result.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PrData {
-    pub number: i64,
-    pub url: String,
-    pub title: String,
-    /// `"open"` or `"closed"`
-    pub state: String,
-    pub merged: bool,
-    pub draft: bool,
-}
-
-/// Outcome of one account's lookup for one `(repo, branch)`, and — after
-/// merging — the deterministic result across every account (Decision 7).
-#[derive(Clone, Debug, PartialEq)]
-pub enum AccountMergedOutcome {
-    Pr(PrData),
-    NoPr,
-    /// The repo/alias was not visible to this account (null alias, NOT_FOUND,
-    /// FORBIDDEN or 401). Never collapsed to `NoPr`.
-    NotVisible,
-    /// `INSUFFICIENT_SCOPES`: the token lacks the `repo` scope.
-    Auth,
-    /// Timeout / 5xx / network / rate limit — keep the last-known value.
-    Transient,
-    /// Every account returned 401.
-    Unauthorized,
-}
-
-fn strip_userinfo_and_port(host: &str) -> &str {
-    let without_userinfo = host.rfind('@').map(|i| &host[i + 1..]).unwrap_or(host);
-    // Strip trailing :port
-    if let Some(colon) = without_userinfo.rfind(':') {
-        if without_userinfo[colon + 1..]
-            .chars()
-            .all(|c| c.is_ascii_digit())
-        {
-            return &without_userinfo[..colon];
-        }
-    }
-    without_userinfo
-}
-
-fn parse_host_owner_repo(remote_url: &str) -> Option<GithubRemote> {
-    let trimmed = remote_url.trim();
-
-    // Pattern 1: git@host:owner/repo[.git]
-    if let Some(rest) = trimmed.strip_prefix("git@") {
-        if let Some(colon) = rest.find(':') {
-            let raw_host = &rest[..colon];
-            let path = &rest[colon + 1..];
-            let path = path.strip_suffix(".git").unwrap_or(path);
-            let (owner, repo) = path.split_once('/')?;
-            let host = strip_userinfo_and_port(raw_host);
-            return Some(GithubRemote {
-                host: host.to_string(),
-                owner: owner.to_string(),
-                repo: repo.to_string(),
-            });
-        }
-    }
-
-    // Pattern 2: https?://[git@]host/owner/repo[.git]
-    let after_scheme = trimmed
-        .strip_prefix("https://")
-        .or_else(|| trimmed.strip_prefix("http://"))
-        .or_else(|| trimmed.strip_prefix("ssh://git@"))
-        .or_else(|| trimmed.strip_prefix("ssh://"))?;
-
-    let after_userinfo = after_scheme
-        .find('@')
-        .map(|i| &after_scheme[i + 1..])
-        .unwrap_or(after_scheme);
-    let mut parts = after_userinfo.splitn(3, '/');
-    let raw_host = parts.next()?;
-    let owner = parts.next()?;
-    let repo_part = parts.next()?;
-    let repo = repo_part.strip_suffix(".git").unwrap_or(repo_part);
-    let host = strip_userinfo_and_port(raw_host);
-    Some(GithubRemote {
-        host: host.to_string(),
-        owner: owner.to_string(),
-        repo: repo.to_string(),
-    })
-}
-
-/// True when `host` is `github.com` or a `*.github.com` subdomain
-/// (e.g. `ssh.github.com`). Dot-anchored so `notgithub.com` is not mistaken
-/// for GitHub.
-fn is_github_host(host_lc: &str) -> bool {
-    host_lc == "github.com" || host_lc.ends_with(".github.com")
-}
-
-/// Classify a remote URL using the process `~/.ssh/config` for alias lookups.
-///
-/// This reads files synchronously — call it from `spawn_blocking` in async
-/// callers (the poller caches the result per project).
-pub fn classify_remote(remote_url: &str) -> RemoteClass {
-    let (config, ssh_dir) = read_ssh_config();
-    classify_remote_with_config(remote_url, config.as_deref(), &ssh_dir)
-}
-
-fn read_ssh_config() -> (Option<String>, String) {
-    match std::env::var("HOME") {
-        Ok(home) => {
-            let ssh_dir = format!("{home}/.ssh");
-            let text = std::fs::read_to_string(format!("{ssh_dir}/config")).ok();
-            (text, ssh_dir)
-        }
-        Err(_) => (None, String::new()),
-    }
-}
-
-/// Pure `classify_remote` with an injected ssh-config text (test seam — no
-/// HOME/env mutation).
+/// Test-only seam (production goes through `Multi`/`classify_resolved`).
+#[cfg(test)]
 pub fn classify_remote_with_config(
-    remote_url: &str,
+    url: &str,
     ssh_config: Option<&str>,
     ssh_dir: &str,
 ) -> RemoteClass {
-    let Some(parsed) = parse_host_owner_repo(remote_url) else {
-        return RemoteClass::Unknown;
-    };
-    let host_lc = parsed.host.to_ascii_lowercase();
-
-    let known = |parsed: GithubRemote| {
-        RemoteClass::Known(ScmRepo {
-            provider: "github",
-            host: parsed.host,
-            owner: parsed.owner,
-            name: parsed.repo,
-        })
-    };
-
-    // 1. Literal github.com / *.github.com.
-    if is_github_host(&host_lc) {
-        return known(parsed);
-    }
-
-    // 2. SSH alias: resolve to its HostName.
-    if let Some(config) = ssh_config {
-        if let Some(resolved) = parse_ssh_config_for_host(config, &parsed.host, ssh_dir) {
-            if is_github_host(&resolved.to_ascii_lowercase()) {
-                return known(parsed);
-            }
-            return RemoteClass::Unsupported {
-                host: parsed.host,
-                reason: "github enterprise host".to_string(),
-            };
-        }
-    }
-
-    if host_lc.starts_with("github.com-") {
-        return known(parsed);
-    }
-
-    if host_lc.starts_with("github.") {
-        return RemoteClass::Unsupported {
-            host: parsed.host,
-            reason: "github enterprise host".to_string(),
-        };
-    }
-
-    if host_lc.starts_with("github-") {
-        return known(parsed);
-    }
-
-    RemoteClass::Unknown
+    ResolvedRemote::with_config(url, ssh_config, ssh_dir)
+        .map_or(RemoteClass::Unknown, |remote| classify_resolved(&remote))
 }
 
-fn parse_ssh_config_for_host(text: &str, alias: &str, ssh_dir: &str) -> Option<String> {
-    let alias_lc = alias.to_ascii_lowercase();
-    let mut current_hosts: Vec<String> = Vec::new();
-    let mut host_map: HashMap<String, String> = HashMap::new();
-
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let space_idx = line.find(char::is_whitespace);
-        let key = space_idx
-            .map(|i| &line[..i])
-            .unwrap_or(line)
-            .to_ascii_lowercase();
-        let value = space_idx
-            .map(|i| line[i..].trim())
-            .unwrap_or("")
-            .to_string();
-
-        match key.as_str() {
-            "host" => {
-                current_hosts = value.split_whitespace().map(str::to_string).collect();
+pub(crate) fn classify_resolved(remote: &ResolvedRemote) -> RemoteClass {
+    let host = &remote.host;
+    let known = host == "github.com" || host.ends_with(".github.com");
+    let fallback_alias =
+        !remote.alias_resolved && (host.starts_with("github.com-") || host.starts_with("github-"));
+    if known || fallback_alias {
+        if let Some((owner, name)) = remote.path.split_once('/') {
+            if !owner.is_empty() && !name.is_empty() && !name.contains('/') {
+                return RemoteClass::Known(ScmRepo {
+                    provider: ScmProviderKind::Github,
+                    host: "github.com".into(),
+                    owner: owner.into(),
+                    name: name.into(),
+                });
             }
-            "hostname" => {
-                for h in &current_hosts {
-                    if !h.contains('*') && !h.contains('?') {
-                        host_map.insert(h.to_ascii_lowercase(), value.clone());
-                    }
-                }
-            }
-            "include" => {
-                for inc in value.split_whitespace() {
-                    let inc_path = if let Some(rel) = inc.strip_prefix("~/") {
-                        let home = std::env::var("HOME").unwrap_or_default();
-                        format!("{home}/{rel}")
-                    } else if inc.starts_with('/') {
-                        inc.to_string()
-                    } else {
-                        format!("{ssh_dir}/{inc}")
-                    };
-                    if let Ok(included) = std::fs::read_to_string(&inc_path) {
-                        if let Some(h) = parse_ssh_config_for_host(&included, alias, ssh_dir) {
-                            return Some(h);
-                        }
-                    }
-                }
-            }
-            _ => {}
         }
     }
-
-    host_map.get(&alias_lc).cloned()
+    if host.starts_with("github.") && !known {
+        return RemoteClass::Unsupported {
+            host: host.clone(),
+            reason: "github enterprise host".into(),
+        };
+    }
+    RemoteClass::Unknown
 }
 
 /// Build the GraphQL query text + variables for one chunk of aliases.
@@ -568,23 +322,20 @@ fn classify_repo_value(value: &serde_json::Value, owner: &str) -> AccountMergedO
 }
 
 /// Classify a 2xx GraphQL body into one outcome per alias.
-fn parse_chunk_body(
-    body: &serde_json::Value,
-    chunk: &[Query],
-) -> HashMap<(String, String), AccountMergedOutcome> {
+fn parse_chunk_body(body: &serde_json::Value, chunk: &[Query]) -> Merged {
     let mut outcomes = HashMap::with_capacity(chunk.len());
 
     // Chunk-level `data: null` is transient (Requirement 3), not "no PR".
     let Some(data) = body.get("data").filter(|d| !d.is_null()) else {
         for query in chunk {
-            outcomes.insert(query.key(), AccountMergedOutcome::Transient);
+            outcomes.insert(query.clone(), AccountMergedOutcome::Transient);
         }
         return outcomes;
     };
 
     if has_top_level_rate_limit(body) {
         for query in chunk {
-            outcomes.insert(query.key(), AccountMergedOutcome::Transient);
+            outcomes.insert(query.clone(), AccountMergedOutcome::Transient);
         }
         return outcomes;
     }
@@ -595,7 +346,7 @@ fn parse_chunk_body(
             Some(value) if !value.is_null() => classify_repo_value(value, &query.owner),
             _ => classify_alias_error(body, &alias),
         };
-        outcomes.insert(query.key(), outcome);
+        outcomes.insert(query.clone(), outcome);
     }
     outcomes
 }
@@ -610,74 +361,13 @@ fn parse_chunk_body(
 pub fn merge_account_results(
     queries: &[Query],
     accounts: &[GithubAccount],
-    per_account: &[HashMap<(String, String), AccountMergedOutcome>],
-) -> HashMap<(String, String), AccountMergedOutcome> {
-    let mut merged = HashMap::with_capacity(queries.len());
-
-    for query in queries {
-        let key = query.key();
-        let owner_lc = query.owner.to_ascii_lowercase();
-
-        let mut order: Vec<usize> = (0..accounts.len()).collect();
-        order.sort_by_key(|&index| {
-            (
-                accounts[index].login.to_ascii_lowercase() != owner_lc,
-                index,
-            )
-        });
-
-        let candidates: Vec<&AccountMergedOutcome> = order
-            .iter()
-            .filter_map(|&index| per_account.get(index).and_then(|map| map.get(&key)))
-            .collect();
-
-        merged.insert(key, merge_candidates(&candidates));
-    }
-
-    merged
-}
-
-fn merge_candidates(candidates: &[&AccountMergedOutcome]) -> AccountMergedOutcome {
-    // 1. Any non-null alias (Pr or NoPr) beats null.
-    for candidate in candidates {
-        match candidate {
-            AccountMergedOutcome::Pr(_) | AccountMergedOutcome::NoPr => {
-                return (*candidate).clone();
-            }
-            _ => {}
-        }
-    }
-
-    if candidates.is_empty() {
-        // No account could look (no usable token): treat like an all-401 run.
-        return AccountMergedOutcome::Unauthorized;
-    }
-
-    // 2. Some transient and nothing visible ⇒ transient (keep last-known value).
-    if candidates
-        .iter()
-        .any(|c| matches!(c, AccountMergedOutcome::Transient))
-    {
-        return AccountMergedOutcome::Transient;
-    }
-
-    // 3. Every non-visible account reported INSUFFICIENT_SCOPES ⇒ Auth.
-    if candidates
-        .iter()
-        .all(|c| matches!(c, AccountMergedOutcome::Auth))
-    {
-        return AccountMergedOutcome::Auth;
-    }
-
-    // 4. Every account 401 ⇒ Unauthorized.
-    if candidates
-        .iter()
-        .all(|c| matches!(c, AccountMergedOutcome::Unauthorized))
-    {
-        return AccountMergedOutcome::Unauthorized;
-    }
-
-    AccountMergedOutcome::NotVisible
+    per_account: &[Merged],
+) -> Merged {
+    outcome::merge_account_results(
+        queries.iter().cloned(),
+        accounts.iter().map(|account| account.login.as_str()),
+        per_account,
+    )
 }
 
 /// Fetch PR outcomes for every `(owner/repo, branch)` query, across every
@@ -686,17 +376,13 @@ fn merge_candidates(candidates: &[&AccountMergedOutcome]) -> AccountMergedOutcom
 /// One GraphQL request per account per chunk of ≤50 aliases; accounts without
 /// a token contribute no candidates. Never returns an error — failures are
 /// classified per key so the poller can keep last-known values.
-pub async fn fetch_all(
-    base_url: &str,
-    accounts: &[GithubAccount],
-    queries: &[Query],
-) -> HashMap<(String, String), AccountMergedOutcome> {
+pub async fn fetch_all(base_url: &str, accounts: &[GithubAccount], queries: &[Query]) -> Merged {
     if queries.is_empty() {
         return HashMap::new();
     }
 
     let client = match reqwest::Client::builder()
-        .user_agent("vibe-station/vst-lifecycle")
+        .user_agent("vibe-station/vst-scm")
         .timeout(GRAPHQL_TIMEOUT)
         .build()
     {
@@ -704,13 +390,12 @@ pub async fn fetch_all(
         Err(_) => {
             return queries
                 .iter()
-                .map(|query| (query.key(), AccountMergedOutcome::Transient))
+                .map(|query| (query.clone(), AccountMergedOutcome::Transient))
                 .collect();
         }
     };
 
-    let mut per_account: Vec<HashMap<(String, String), AccountMergedOutcome>> =
-        Vec::with_capacity(accounts.len());
+    let mut per_account: Vec<Merged> = Vec::with_capacity(accounts.len());
 
     for account in accounts {
         let mut outcomes = HashMap::with_capacity(queries.len());
@@ -724,17 +409,17 @@ pub async fn fetch_all(
                     }
                     ChunkOutcome::Unauthorized => {
                         for q in chunk {
-                            outcomes.insert(q.key(), AccountMergedOutcome::Unauthorized);
+                            outcomes.insert(q.clone(), AccountMergedOutcome::Unauthorized);
                         }
                     }
                     ChunkOutcome::NotVisible => {
                         for q in chunk {
-                            outcomes.insert(q.key(), AccountMergedOutcome::NotVisible);
+                            outcomes.insert(q.clone(), AccountMergedOutcome::NotVisible);
                         }
                     }
                     ChunkOutcome::Transient => {
                         for q in chunk {
-                            outcomes.insert(q.key(), AccountMergedOutcome::Transient);
+                            outcomes.insert(q.clone(), AccountMergedOutcome::Transient);
                         }
                     }
                 }

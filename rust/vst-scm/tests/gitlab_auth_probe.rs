@@ -1,10 +1,13 @@
 //! GitLab env token probe + glab fallback tests.
+//!
+//! The env token is injected into `list_default_accounts` — tests never
+//! mutate process env, so they cannot depend on run order.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use tokio::sync::Mutex;
-use vst_scm::gitlab::auth::{list_accounts_with, AccountsOutcome, GitlabAccount};
+use vst_scm::gitlab::auth::{list_default_accounts, AccountsOutcome, GitlabAccount};
 
 async fn mockito_guard() -> tokio::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::OnceLock<Arc<Mutex<()>>> = std::sync::OnceLock::new();
@@ -12,29 +15,6 @@ async fn mockito_guard() -> tokio::sync::MutexGuard<'static, ()> {
     let guard = lock.lock().await;
     mockito::reset();
     guard
-}
-
-struct EnvGuard {
-    key: &'static str,
-    previous: Option<String>,
-}
-
-impl EnvGuard {
-    fn set(key: &'static str, value: &str) -> Self {
-        let previous = std::env::var(key).ok();
-        // SAFETY: tests run serialised under mockito_guard.
-        unsafe { std::env::set_var(key, value) };
-        Self { key, previous }
-    }
-}
-
-impl Drop for EnvGuard {
-    fn drop(&mut self) {
-        match &self.previous {
-            Some(v) => unsafe { std::env::set_var(self.key, v) },
-            None => unsafe { std::env::remove_var(self.key) },
-        }
-    }
 }
 
 #[cfg(unix)]
@@ -63,10 +43,7 @@ async fn env_bad_token_falls_back_to_glab() {
     let tmp = tempfile::tempdir().unwrap();
     let glab = fake_glab(tmp.path());
 
-    let _token = EnvGuard::set("GITLAB_TOKEN", "bad");
-    let _api = EnvGuard::set("VST_GITLAB_API_BASE", &api_root);
-
-    let outcome = list_accounts_with(&glab, None).await;
+    let outcome = list_default_accounts(&glab, &api_root, Some("bad")).await;
     match outcome {
         AccountsOutcome::Accounts(accounts) => {
             assert_eq!(accounts.len(), 1);
@@ -88,10 +65,12 @@ async fn env_good_token_skips_glab() {
         .with_body(r#"{"id":1}"#)
         .create();
 
-    let _token = EnvGuard::set("GITLAB_TOKEN", "glpat-good");
-    let _api = EnvGuard::set("VST_GITLAB_API_BASE", &api_root);
-
-    let outcome = list_accounts_with(std::path::Path::new("glab-missing"), None).await;
+    let outcome = list_default_accounts(
+        std::path::Path::new("glab-missing"),
+        &api_root,
+        Some("glpat-good"),
+    )
+    .await;
     match outcome {
         AccountsOutcome::Accounts(accounts) => {
             assert_eq!(
@@ -104,5 +83,35 @@ async fn env_good_token_skips_glab() {
         }
         other => panic!("expected env account, got {other:?}"),
     }
+    _m.assert();
+}
+
+#[tokio::test]
+async fn missing_glab_without_env_token_is_no_credentials() {
+    let _guard = mockito_guard().await;
+    let api_root = format!("{}/api/v4", mockito::server_url());
+    let outcome =
+        list_default_accounts(std::path::Path::new("/nonexistent/glab"), &api_root, None).await;
+    assert_eq!(outcome, AccountsOutcome::NoCredentials);
+}
+
+#[tokio::test]
+async fn env_transient_probe_is_transient_not_no_credentials() {
+    let _guard = mockito_guard().await;
+    let api_root = format!("{}/api/v4", mockito::server_url());
+    let _m = mockito::mock("GET", "/api/v4/user")
+        .with_status(503)
+        .create();
+    // glab path would yield NoCredentials if reached — it must not be.
+    let outcome = list_default_accounts(
+        std::path::Path::new("/nonexistent/glab"),
+        &api_root,
+        Some("tok"),
+    )
+    .await;
+    assert!(
+        matches!(outcome, AccountsOutcome::Transient(_)),
+        "{outcome:?}"
+    );
     _m.assert();
 }

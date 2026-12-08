@@ -5,10 +5,11 @@
 
 use std::fs;
 
-use vst_scm::github::AccountMergedOutcome;
 use vst_scm::gitlab::auth::GitlabAccount;
 use vst_scm::gitlab::fetch::fetch_batch_at;
 use vst_scm::remote::ScmRepo;
+use vst_scm::AccountMergedOutcome;
+use vst_scm::GitLabConfig;
 
 async fn mockito_guard() -> tokio::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
@@ -22,11 +23,22 @@ async fn mockito_guard() -> tokio::sync::MutexGuard<'static, ()> {
 
 fn gitlab_repo() -> ScmRepo {
     ScmRepo {
-        provider: "gitlab",
+        provider: vst_scm::ScmProviderKind::Gitlab,
         host: "gitlab.com".to_string(),
         owner: "acme".to_string(),
         name: "repo".to_string(),
     }
+}
+
+fn test_config(api_root: &str) -> GitLabConfig {
+    GitLabConfig {
+        api_base: Some(api_root.to_string()),
+        ..GitLabConfig::default()
+    }
+}
+
+fn deadline() -> tokio::time::Instant {
+    tokio::time::Instant::now() + std::time::Duration::from_secs(10)
 }
 
 fn fixture(name: &str) -> String {
@@ -43,10 +55,10 @@ async fn mr_list_returns_open_pr() {
     let api_root = format!("{}/api/v4", mockito::server_url());
 
     let _mock = mockito::mock("GET", "/api/v4/projects/acme%2Frepo/merge_requests")
-        .match_query(mockito::Matcher::AllOf(vec![
-            mockito::Matcher::UrlEncoded("state".into(), "opened".into()),
-            mockito::Matcher::UrlEncoded("source_branch".into(), "feat-a".into()),
-        ]))
+        .match_query(mockito::Matcher::UrlEncoded(
+            "source_branch".into(),
+            "feat-a".into(),
+        ))
         .match_header("Authorization", "Bearer glpat-test")
         .with_status(200)
         .with_header("content-type", "application/json")
@@ -59,7 +71,7 @@ async fn mr_list_returns_open_pr() {
         token: Some("glpat-test".into()),
     }];
 
-    let merged = fetch_batch_at(Some(&api_root), &queries, &accounts).await;
+    let merged = fetch_batch_at(&test_config(&api_root), &queries, &accounts, deadline()).await;
     let key = gitlab_repo().query_key("feat-a");
     match merged.get(&key) {
         Some(AccountMergedOutcome::Pr(data)) => {
@@ -69,6 +81,95 @@ async fn mr_list_returns_open_pr() {
         }
         other => panic!("expected Pr, got {other:?}"),
     }
+    _mock.assert();
+}
+
+#[tokio::test]
+async fn mr_list_returns_merged_pr() {
+    let _guard = mockito_guard().await;
+    let api_root = format!("{}/api/v4", mockito::server_url());
+    let _mock = mockito::mock("GET", "/api/v4/projects/acme%2Frepo/merge_requests")
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(fixture("mr_list_merged.json"))
+        .create();
+    let merged = fetch_batch_at(
+        &test_config(&api_root),
+        &[(gitlab_repo(), "feat-a".into())],
+        &[GitlabAccount {
+            login: "env".into(),
+            token: Some("glpat-test".into()),
+        }],
+        deadline(),
+    )
+    .await;
+    match merged.get(&gitlab_repo().query_key("feat-a")) {
+        Some(AccountMergedOutcome::Pr(data)) => {
+            assert_eq!(data.number, 9);
+            assert!(data.merged);
+            assert_eq!(data.state, "closed");
+        }
+        other => panic!("expected merged Pr, got {other:?}"),
+    }
+    _mock.assert();
+}
+
+#[tokio::test]
+async fn mr_list_returns_closed_unmerged_pr() {
+    let _guard = mockito_guard().await;
+    let api_root = format!("{}/api/v4", mockito::server_url());
+    let body =
+        fixture("mr_list_merged.json").replace("\"state\": \"merged\"", "\"state\": \"closed\"");
+    let _mock = mockito::mock("GET", "/api/v4/projects/acme%2Frepo/merge_requests")
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(body)
+        .create();
+    let merged = fetch_batch_at(
+        &test_config(&api_root),
+        &[(gitlab_repo(), "feat-a".into())],
+        &[GitlabAccount {
+            login: "env".into(),
+            token: Some("glpat-test".into()),
+        }],
+        deadline(),
+    )
+    .await;
+    match merged.get(&gitlab_repo().query_key("feat-a")) {
+        Some(AccountMergedOutcome::Pr(data)) => {
+            assert!(!data.merged);
+            assert_eq!(data.state, "closed");
+        }
+        other => panic!("expected closed Pr, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn malformed_only_page_is_transient_not_no_pr() {
+    let _guard = mockito_guard().await;
+    let api_root = format!("{}/api/v4", mockito::server_url());
+    let _mock = mockito::mock("GET", "/api/v4/projects/acme%2Frepo/merge_requests")
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(r#"[{"unexpected":true}]"#)
+        .create();
+    let merged = fetch_batch_at(
+        &test_config(&api_root),
+        &[(gitlab_repo(), "feat-a".into())],
+        &[GitlabAccount {
+            login: "env".into(),
+            token: Some("glpat-test".into()),
+        }],
+        deadline(),
+    )
+    .await;
+    assert_eq!(
+        merged.get(&gitlab_repo().query_key("feat-a")),
+        Some(&AccountMergedOutcome::Transient)
+    );
     _mock.assert();
 }
 
@@ -85,12 +186,13 @@ async fn empty_mr_list_is_no_pr() {
         .create();
 
     let merged = fetch_batch_at(
-        Some(&api_root),
+        &test_config(&api_root),
         &[(gitlab_repo(), "feat-a".into())],
         &[GitlabAccount {
             login: "env".into(),
             token: Some("glpat-test".into()),
         }],
+        deadline(),
     )
     .await;
     let key = gitlab_repo().query_key("feat-a");
@@ -108,12 +210,13 @@ async fn http_401_is_unauthorized() {
         .create();
 
     let merged = fetch_batch_at(
-        Some(&api_root),
+        &test_config(&api_root),
         &[(gitlab_repo(), "feat-a".into())],
         &[GitlabAccount {
             login: "env".into(),
             token: Some("bad".into()),
         }],
+        deadline(),
     )
     .await;
     assert_eq!(
@@ -133,12 +236,13 @@ async fn http_503_is_transient() {
         .create();
 
     let merged = fetch_batch_at(
-        Some(&api_root),
+        &test_config(&api_root),
         &[(gitlab_repo(), "feat-a".into())],
         &[GitlabAccount {
             login: "env".into(),
             token: Some("glpat-test".into()),
         }],
+        deadline(),
     )
     .await;
     assert_eq!(
@@ -158,16 +262,79 @@ async fn http_429_is_transient() {
         .create();
 
     let merged = fetch_batch_at(
-        Some(&api_root),
+        &test_config(&api_root),
         &[(gitlab_repo(), "feat-a".into())],
         &[GitlabAccount {
             login: "env".into(),
             token: Some("glpat-test".into()),
         }],
+        deadline(),
     )
     .await;
     assert_eq!(
         merged.get(&gitlab_repo().query_key("feat-a")),
         Some(&AccountMergedOutcome::Transient)
     );
+}
+
+#[tokio::test]
+async fn provider_uses_host_tokens_for_same_project_path_on_different_hosts() {
+    use vst_scm::gitlab::GitlabProvider;
+    use vst_scm::provider::ScmProvider;
+    use vst_scm::{GitLabConfig, PollBatchOutcome};
+
+    let _guard = mockito_guard().await;
+    let endpoint = "/api/v4/projects/acme%2Frepo/merge_requests";
+    let first = mockito::mock("GET", endpoint)
+        .match_query(mockito::Matcher::Any)
+        .match_header("Authorization", "Bearer first-token")
+        .with_status(200)
+        .with_body(fixture("mr_list_open.json"))
+        .create();
+    let second = mockito::mock("GET", endpoint)
+        .match_query(mockito::Matcher::Any)
+        .match_header("Authorization", "Bearer second-token")
+        .with_status(200)
+        .with_body("[]")
+        .create();
+    let first_repo = ScmRepo {
+        host: "first.example.test".into(),
+        ..gitlab_repo()
+    };
+    let second_repo = ScmRepo {
+        host: "second.example.test".into(),
+        ..gitlab_repo()
+    };
+    let provider = GitlabProvider::new(GitLabConfig {
+        api_base: Some(format!("{}/api/v4", mockito::server_url())),
+        allowed_hosts: vec![first_repo.host.clone(), second_repo.host.clone()],
+        host_tokens: [
+            (first_repo.host.clone(), "first-token".into()),
+            (second_repo.host.clone(), "second-token".into()),
+        ]
+        .into(),
+        ..GitLabConfig::default()
+    });
+
+    let PollBatchOutcome::Merged(merged) = provider
+        .poll(
+            vec![
+                (first_repo.clone(), "feat-a".into()),
+                (second_repo.clone(), "feat-a".into()),
+            ],
+            tokio::time::Instant::now() + std::time::Duration::from_secs(5),
+        )
+        .await
+    else {
+        panic!("expected per-host results");
+    };
+
+    assert!(matches!(merged.get(&first_repo.query_key("feat-a")),
+        Some(AccountMergedOutcome::Pr(pr)) if pr.number == 7));
+    assert_eq!(
+        merged.get(&second_repo.query_key("feat-a")),
+        Some(&AccountMergedOutcome::NoPr)
+    );
+    first.assert();
+    second.assert();
 }

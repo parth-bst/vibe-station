@@ -2,7 +2,6 @@ use super::auth::GithubAccount;
 use super::*;
 use crate::remote::{RemoteProbeError, ScmRepo};
 use serde_json::json;
-use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -23,11 +22,17 @@ fn account(login: &str) -> GithubAccount {
 }
 
 fn query(owner: &str, repo: &str, branch: &str) -> Query {
-    Query::new(owner, repo, branch)
+    Query {
+        provider: ScmProviderKind::Github,
+        host: "github.com".into(),
+        owner: owner.into(),
+        repo: repo.into(),
+        branch: branch.into(),
+    }
 }
 
-fn key(owner: &str, repo: &str, branch: &str) -> (String, String) {
-    query(owner, repo, branch).key()
+fn key(owner: &str, repo: &str, branch: &str) -> Query {
+    query(owner, repo, branch)
 }
 
 fn pr(number: i64) -> AccountMergedOutcome {
@@ -41,9 +46,7 @@ fn pr(number: i64) -> AccountMergedOutcome {
     })
 }
 
-fn per_account(
-    entries: Vec<((String, String), AccountMergedOutcome)>,
-) -> HashMap<(String, String), AccountMergedOutcome> {
+fn per_account(entries: Vec<(Query, AccountMergedOutcome)>) -> crate::outcome::Merged {
     entries.into_iter().collect()
 }
 
@@ -565,7 +568,7 @@ fn not_visible_alone_is_never_no_pr() {
 
 fn github(host: &str) -> RemoteClass {
     RemoteClass::Known(ScmRepo {
-        provider: "github",
+        provider: ScmProviderKind::Github,
         host: host.to_string(),
         owner: "acme".to_string(),
         name: "repo".to_string(),
@@ -604,7 +607,7 @@ fn ssh_alias_to_ssh_github_com_is_github() {
     let config = "Host work\n  HostName ssh.github.com\n";
     assert_eq!(
         classify_remote_with_config("git@work:acme/repo.git", Some(config), ""),
-        github("work")
+        github("github.com")
     );
 }
 
@@ -612,7 +615,7 @@ fn ssh_alias_to_ssh_github_com_is_github() {
 fn unresolved_github_dash_alias_is_github() {
     assert_eq!(
         classify_remote_with_config("git@github-work:acme/repo.git", None, ""),
-        github("github-work")
+        github("github.com")
     );
 }
 
@@ -620,19 +623,16 @@ fn unresolved_github_dash_alias_is_github() {
 fn unresolved_github_com_dash_alias_is_github() {
     assert_eq!(
         classify_remote_with_config("git@github.com-work:acme/repo.git", None, ""),
-        github("github.com-work")
+        github("github.com")
     );
 }
 
 #[test]
-fn ssh_alias_to_non_github_host_is_unsupported() {
+fn ssh_alias_to_non_github_host_is_unknown() {
     let config = "Host work\n  HostName git.mycorp.com\n";
     assert_eq!(
         classify_remote_with_config("git@work:acme/repo.git", Some(config), ""),
-        RemoteClass::Unsupported {
-            host: "work".to_string(),
-            reason: "github enterprise host".to_string(),
-        }
+        RemoteClass::Unknown
     );
 }
 

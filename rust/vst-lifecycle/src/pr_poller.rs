@@ -25,12 +25,11 @@
 //!   value and sets `stale_since`; `no_credentials` is written only on a clean
 //!   zero-login credential resolution or an all-401 run (Decision 8). A `gh`
 //!   timeout is transient, never `no_credentials`.
-//! - `pr_status_equivalent` compares state/number/url/error_kind/pr_branch and
+//! - `pr_status_equivalent` compares state/number/url/error_kind/pr_branch/provider and
 //!   whether the value is stale — never error text, never `checked_at`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -40,19 +39,18 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::Notify;
 use vst_store::StoreHandle;
 use vst_types::coalescer::{Coalescer, CoalescerConfig, MarkOpts};
-use vst_types::domain::{LifecycleState, PrErrorKind, PrState, PrStatus, SessionRecord};
+use vst_types::domain::{
+    ForgeProvider, LifecycleState, PrErrorKind, PrState, PrStatus, SessionRecord,
+};
 use vst_types::events::{Broadcaster, ServerEvent};
 use vst_types::ProjectRecord;
 
-use vst_scm::outcome::Merged as ScmMerged;
-use vst_scm::poll_adapter::{
-    default_github_account_source, GithubAccountSource, GithubFetcher, PollBatchOutcome,
-    ScmPollAdapter,
+use vst_scm::provider::BoxFuture;
+use vst_scm::{
+    get_remote_url, no_credentials_message, pr_error_message, AccountMergedOutcome, Merged, Multi,
+    PollBatchOutcome, RemoteClass, RemoteProbeError, ScmProviderKind, ScmRepo,
 };
-use vst_scm::remote::{get_remote_url, RemoteProbeError, ScmRepo};
-use vst_scm::{AccountMergedOutcome, Multi, RemoteClass};
 
-use crate::github_auth::AccountCache;
 use crate::util::now_iso;
 
 /// Fixed safety-net tick (Decision 2). Remote-only changes (a merge, a review,
@@ -78,27 +76,8 @@ pub const PR_MAX_WAIT_MS: u64 = 5_000;
 /// cut off and marked transient, and the apply phase still runs.
 pub const PR_FETCH_BUDGET_SECS: u64 = 50;
 
-/// Minimum gap between two 401-triggered credential re-lists (R1F-02). A
-/// permanently rejected token must not re-run `gh` on every 45 s tick.
-pub const PR_401_RELIST_COOLDOWN_SECS: u64 = vst_scm::POLL_401_RELIST_COOLDOWN_SECS;
-
 /// TTL for the per-project remote-URL classification cache (Decision 9).
 pub const REMOTE_CACHE_TTL_SECS: u64 = 600;
-
-/// Production GitHub API base URL.
-pub const GITHUB_API_BASE: &str = vst_scm::GITHUB_API_BASE;
-
-/// A boxed, `Send` future — the shape of every injectable seam.
-pub type BoxFuture<'a, T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
-
-/// Per-`(owner/repo, branch)` merged outcome across every account (legacy tests).
-pub type Merged = HashMap<(String, String), AccountMergedOutcome>;
-
-/// Injectable batched fetch seam (tests replace it with a fake).
-pub type Fetcher = GithubFetcher;
-
-/// Injectable credential source (tests replace it with a fake).
-pub type AccountSource = GithubAccountSource;
 
 /// Injectable remote-classification source (tests replace it with a fake).
 pub type RemoteSource = Arc<dyn Fn(String) -> BoxFuture<'static, RemoteClass> + Send + Sync>;
@@ -134,6 +113,7 @@ pub fn pr_status_equivalent(a: &PrStatus, b: &PrStatus) -> bool {
         && a.url == b.url
         && a.error_kind == b.error_kind
         && a.pr_branch == b.pr_branch
+        && a.provider == b.provider
         && a.stale_since.is_some() == b.stale_since.is_some()
 }
 
@@ -254,17 +234,13 @@ pub struct PrPollerHandle {
     coalescer: Arc<Mutex<Coalescer<()>>>,
     notify: Arc<Notify>,
     in_flight: Arc<AtomicBool>,
-    poll_adapter: Arc<ScmPollAdapter>,
+    scm: Arc<Multi>,
     remote_cache: Arc<RemoteCache>,
-    remote: RemoteSource,
+    remote: Option<RemoteSource>,
 }
 
 impl PrPollerHandle {
-    /// Build the production poller: real `gh` credentials, real `git remote`,
-    /// real GitHub GraphQL at [`GITHUB_API_BASE`].
-    pub fn new(store: StoreHandle, broadcaster: Broadcaster) -> Self {
-        let poll_adapter = ScmPollAdapter::from_env();
-        let multi = poll_adapter.multi();
+    pub fn new(store: StoreHandle, broadcaster: Broadcaster, scm: Arc<Multi>) -> Self {
         Self {
             store,
             broadcaster,
@@ -275,67 +251,16 @@ impl PrPollerHandle {
             }))),
             notify: Arc::new(Notify::new()),
             in_flight: Arc::new(AtomicBool::new(false)),
-            poll_adapter: Arc::new(poll_adapter),
+            scm,
             remote_cache: Arc::new(RemoteCache::new(Duration::from_secs(REMOTE_CACHE_TTL_SECS))),
-            remote: default_remote_source(multi),
+            remote: None,
         }
-    }
-
-    /// Point the batched fetch at a different GitHub API base (tests, GHE-like
-    /// fixtures). Replaces the default fetcher with one bound to `base`.
-    #[must_use]
-    pub fn with_github_base(mut self, base: impl Into<String>) -> Self {
-        let adapter = Arc::make_mut(&mut self.poll_adapter)
-            .clone()
-            .with_github_api_base(base);
-        self.poll_adapter = Arc::new(adapter);
-        self
-    }
-
-    /// Replace the credential source (tests).
-    #[must_use]
-    pub fn with_account_source(mut self, source: AccountSource) -> Self {
-        let adapter = Arc::make_mut(&mut self.poll_adapter)
-            .clone()
-            .with_github_account_source(source);
-        self.poll_adapter = Arc::new(adapter);
-        self
     }
 
     /// Replace the remote-classification source (tests).
     #[must_use]
     pub fn with_remote_source(mut self, source: RemoteSource) -> Self {
-        self.remote = source;
-        self
-    }
-
-    /// Replace the batched fetch seam (paused-time tests: no real HTTP).
-    #[must_use]
-    pub fn with_fetcher(mut self, fetcher: Fetcher) -> Self {
-        let adapter = Arc::make_mut(&mut self.poll_adapter)
-            .clone()
-            .with_github_fetcher(fetcher);
-        self.poll_adapter = Arc::new(adapter);
-        self
-    }
-
-    /// Replace the multi-provider dispatch (tests with mock GitLab/GitHub).
-    #[must_use]
-    pub fn with_multi(mut self, multi: Arc<Multi>) -> Self {
-        let adapter = Arc::make_mut(&mut self.poll_adapter)
-            .clone()
-            .with_multi(multi);
-        self.poll_adapter = Arc::new(adapter);
-        self
-    }
-
-    /// Share an existing account cache (tests that assert TTL behaviour).
-    #[must_use]
-    pub fn with_account_cache(mut self, cache: Arc<AccountCache>) -> Self {
-        let adapter = Arc::make_mut(&mut self.poll_adapter)
-            .clone()
-            .with_github_account_cache(cache);
-        self.poll_adapter = Arc::new(adapter);
+        self.remote = Some(source);
         self
     }
 
@@ -351,8 +276,7 @@ impl PrPollerHandle {
     /// Client focus hint: the user opened a worktree, so refresh soon.
     pub fn hint_worktree(&self) {
         // A deliberate user action: re-check credentials if signed out.
-        self.poll_adapter
-            .invalidate_account_caches_if_no_credentials();
+        self.scm.invalidate_if_no_credentials();
         self.mark_dirty(MarkOpts {
             debounce: Some(Duration::from_millis(PR_HINT_DEBOUNCE_MS)),
             priority: u64::MAX,
@@ -430,11 +354,15 @@ impl PrPollerHandle {
         }
 
         if !unprobed.is_empty() {
+            let remote_fn = self
+                .remote
+                .clone()
+                .unwrap_or_else(|| default_remote_source(self.scm.clone()));
             let mut set = tokio::task::JoinSet::new();
             let mut iter = unprobed.into_iter();
             for _ in 0..4 {
                 if let Some((project_id, project_path)) = iter.next() {
-                    let remote_fn = self.remote.clone();
+                    let remote_fn = remote_fn.clone();
                     set.spawn(async move {
                         let class = remote_fn(project_path).await;
                         (project_id, class)
@@ -450,7 +378,7 @@ impl PrPollerHandle {
                         }
                         remotes.insert(project_id, class);
                         if let Some((next_id, next_path)) = iter.next() {
-                            let remote_fn = self.remote.clone();
+                            let remote_fn = remote_fn.clone();
                             set.spawn(async move {
                                 let class = remote_fn(next_path).await;
                                 (next_id, class)
@@ -491,17 +419,45 @@ impl PrPollerHandle {
                 }
             }
         }
-        for provider_key in self.poll_adapter.provider_keys() {
-            let provider_targets = provider_targets(&targets, &remotes, provider_key);
-            if provider_targets.is_empty() {
-                continue;
+        // Poll providers CONCURRENTLY against the shared deadline: serial
+        // polling would let one slow forge (e.g. GitHub) spend the whole
+        // budget before the other (e.g. GitLab) even starts. Outcomes are
+        // collected, then applied in provider order as before.
+        let mut jobs: Vec<(ScmProviderKind, Vec<&Target>, PollBatchOutcome)> = Vec::new();
+        {
+            let mut set = tokio::task::JoinSet::new();
+            for provider in self.scm.providers() {
+                let provider_key = provider.kind();
+                let provider_targets = provider_targets(&targets, &remotes, provider_key);
+                if provider_targets.is_empty() {
+                    continue;
+                }
+                let queries = build_scm_queries(&provider_targets, &remotes, provider_key);
+                jobs.push((
+                    provider_key,
+                    provider_targets,
+                    PollBatchOutcome::Transient("provider poll did not run".into()),
+                ));
+                let scm = self.scm.clone();
+                set.spawn(async move {
+                    let outcome = match scm.provider(provider_key) {
+                        Some(provider) => provider.poll(queries, deadline).await,
+                        None => PollBatchOutcome::Transient("provider unavailable".into()),
+                    };
+                    (provider_key, outcome)
+                });
             }
-            let queries = build_scm_queries(&provider_targets, &remotes, provider_key);
-            match self
-                .poll_adapter
-                .poll_provider(provider_key, queries, deadline)
-                .await
-            {
+            while let Some(joined) = set.join_next().await {
+                if let Ok((kind, outcome)) = joined {
+                    if let Some(job) = jobs.iter_mut().find(|(k, _, _)| *k == kind) {
+                        job.2 = outcome;
+                    }
+                }
+            }
+        }
+        for (provider_key, provider_targets, outcome) in &jobs {
+            let provider_key = *provider_key;
+            match outcome {
                 PollBatchOutcome::Merged(merged) => {
                     self.apply_merged_scm(
                         &provider_targets,
@@ -521,7 +477,7 @@ impl PrPollerHandle {
                     )
                     .await;
                 }
-                PollBatchOutcome::Transient => {
+                PollBatchOutcome::Transient(_) => {
                     self.apply_credentials_outcome(
                         &provider_targets,
                         provider_key,
@@ -556,6 +512,7 @@ impl PrPollerHandle {
                 checked_at,
                 PrErrorKind::Unsupported,
                 &format!("unsupported forge host {host}: {reason}"),
+                None,
             );
             self.write(&target.project_id, &target.session, status)
                 .await;
@@ -566,19 +523,12 @@ impl PrPollerHandle {
     async fn apply_credentials_outcome(
         &self,
         targets: &[&Target],
-        provider: &str,
+        provider: ScmProviderKind,
         checked_at: &str,
         no_credentials: bool,
     ) {
         if no_credentials {
-            let message = match provider {
-                "github" => "no GitHub credentials available",
-                "gitlab" => "no GitLab credentials available",
-                other => {
-                    tracing::debug!(provider = %other, "pr poller: unknown provider");
-                    return;
-                }
-            };
+            let message = no_credentials_message(provider);
             for target in targets {
                 tracing::debug!(
                     project_id = %target.project_id,
@@ -589,7 +539,8 @@ impl PrPollerHandle {
                     &target.branch,
                     checked_at,
                     PrErrorKind::NoCredentials,
-                    message,
+                    &message,
+                    Some(provider.into()),
                 );
                 self.write(&target.project_id, &target.session, status)
                     .await;
@@ -615,9 +566,9 @@ impl PrPollerHandle {
         &self,
         targets: &[&Target],
         remotes: &HashMap<String, RemoteClass>,
-        merged: &ScmMerged,
+        merged: &Merged,
         checked_at: &str,
-        provider: &str,
+        provider: ScmProviderKind,
     ) {
         for target in targets {
             let Some(RemoteClass::Known(remote)) = remotes.get(&target.project_id) else {
@@ -636,6 +587,7 @@ impl PrPollerHandle {
                 &target.branch,
                 checked_at,
                 target.session.pr.as_ref(),
+                provider,
             ) {
                 self.write(&target.project_id, &target.session, status)
                     .await;
@@ -732,11 +684,11 @@ fn collect_targets(projects: &[ProjectRecord]) -> Vec<Target> {
     targets
 }
 
-/// One query per distinct `(owner/repo, branch)` across all GitHub projects.
+/// Targets for one forge provider across all projects.
 fn provider_targets<'a>(
     targets: &'a [Target],
     remotes: &HashMap<String, RemoteClass>,
-    provider: &str,
+    provider: ScmProviderKind,
 ) -> Vec<&'a Target> {
     targets
         .iter()
@@ -752,7 +704,7 @@ fn provider_targets<'a>(
 fn build_scm_queries(
     targets: &[&Target],
     remotes: &HashMap<String, RemoteClass>,
-    provider: &str,
+    provider: ScmProviderKind,
 ) -> Vec<(ScmRepo, String)> {
     let mut seen = HashSet::new();
     let mut queries = Vec::new();
@@ -763,13 +715,7 @@ fn build_scm_queries(
         if remote.provider != provider {
             continue;
         }
-        let dedupe = (
-            remote.provider,
-            remote.host.clone(),
-            remote.owner.clone(),
-            remote.name.clone(),
-            target.branch.clone(),
-        );
+        let dedupe = remote.query_key(&target.branch);
         if seen.insert(dedupe) {
             queries.push((remote.clone(), target.branch.clone()));
         }
@@ -778,7 +724,13 @@ fn build_scm_queries(
 }
 
 /// A status carrying only a categorised error (Decision 3).
-fn error_status(branch: &str, checked_at: &str, kind: PrErrorKind, message: &str) -> PrStatus {
+fn error_status(
+    branch: &str,
+    checked_at: &str,
+    kind: PrErrorKind,
+    message: &str,
+    provider: Option<ForgeProvider>,
+) -> PrStatus {
     PrStatus {
         state: PrState::None,
         number: None,
@@ -788,6 +740,7 @@ fn error_status(branch: &str, checked_at: &str, kind: PrErrorKind, message: &str
         error_kind: Some(kind),
         pr_branch: Some(branch.to_string()),
         stale_since: None,
+        provider,
     }
 }
 
@@ -813,6 +766,7 @@ fn transient_status(
                 .clone()
                 .unwrap_or_else(|| checked_at.to_string()),
         ),
+        provider: existing.provider,
     })
 }
 
@@ -822,7 +776,9 @@ fn outcome_status(
     branch: &str,
     checked_at: &str,
     existing: Option<&PrStatus>,
+    provider: ScmProviderKind,
 ) -> Option<PrStatus> {
+    let forge: ForgeProvider = provider.into();
     match outcome {
         AccountMergedOutcome::Pr(data) => Some(PrStatus {
             state: classify_pr_state(data.merged, data.draft, data.state == "closed"),
@@ -833,6 +789,7 @@ fn outcome_status(
             error_kind: None,
             pr_branch: Some(branch.to_string()),
             stale_since: None,
+            provider: Some(forge),
         }),
         AccountMergedOutcome::NoPr => Some(PrStatus {
             state: PrState::None,
@@ -843,35 +800,38 @@ fn outcome_status(
             error_kind: None,
             pr_branch: Some(branch.to_string()),
             stale_since: None,
+            provider: Some(forge),
         }),
         AccountMergedOutcome::NotVisible => Some(error_status(
             branch,
             checked_at,
             PrErrorKind::NotFound,
-            "repo not visible to any configured forge account",
+            &pr_error_message(provider, outcome),
+            Some(forge),
         )),
         AccountMergedOutcome::Auth => Some(error_status(
             branch,
             checked_at,
             PrErrorKind::Auth,
-            "forge token can't access this repo",
+            &pr_error_message(provider, outcome),
+            Some(forge),
+        )),
+        AccountMergedOutcome::NoCredentials => Some(error_status(
+            branch,
+            checked_at,
+            PrErrorKind::NoCredentials,
+            &pr_error_message(provider, outcome),
+            Some(forge),
         )),
         AccountMergedOutcome::Unauthorized => Some(error_status(
             branch,
             checked_at,
             PrErrorKind::NoCredentials,
-            "forge credentials rejected",
+            &pr_error_message(provider, outcome),
+            Some(forge),
         )),
         AccountMergedOutcome::Transient => transient_status(branch, checked_at, existing),
     }
-}
-
-/// Production credential source: `gh auth status` + env fallback.
-///
-/// Shared by the PR poller and the ad-hoc `GET /worktrees/:id/pr` route so
-/// both resolve credentials identically.
-pub fn default_account_source() -> AccountSource {
-    default_github_account_source()
 }
 
 /// Production remote source: bounded `git remote get-url` + classification.

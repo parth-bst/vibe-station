@@ -1,136 +1,79 @@
-//! GitLab remote URL parsing and host allowlist gate.
+//! GitLab remote classification and host allowlist.
 
 use crate::config::GitLabConfig;
-use crate::remote::{RemoteClass, ScmRepo};
+use crate::remote::{RemoteClass, ResolvedRemote, ScmProviderKind, ScmRepo};
 
-const GITLAB_COM: &str = "gitlab.com";
+/// Canonical credential host: GitLab's SSH endpoint `altssh.gitlab.com`
+/// (e.g. `ssh://git@altssh.gitlab.com:443/…`) IS gitlab.com, so it shares
+/// gitlab.com credentials and API base.
+pub fn canonical_host(host: &str) -> &str {
+    if host.eq_ignore_ascii_case("altssh.gitlab.com") {
+        "gitlab.com"
+    } else {
+        host
+    }
+}
+
+pub fn is_gitlab_com_host(host: &str) -> bool {
+    canonical_host(host) == "gitlab.com"
+}
 
 pub fn is_host_allowed(host: &str, config: &GitLabConfig) -> bool {
-    let host_lc = host.to_ascii_lowercase();
-    if host_lc == GITLAB_COM || host_lc.ends_with(".gitlab.com") {
-        return true;
-    }
-    config
-        .allowed_hosts
-        .iter()
-        .any(|allowed| allowed.to_ascii_lowercase() == host_lc)
-}
-
-fn split_owner_name(path: &str) -> Option<(String, String)> {
-    let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-    if parts.len() < 2 {
-        return None;
-    }
-    let name = parts.last()?.to_string();
-    let owner = parts[..parts.len() - 1].join("/");
-    if owner.is_empty() {
-        return None;
-    }
-    Some((owner, name))
-}
-
-fn strip_git_suffix(path: &str) -> &str {
-    path.strip_suffix(".git").unwrap_or(path)
-}
-
-/// Drop `userinfo@` from `https://user:token@host/...` (common after tokenized clone).
-fn strip_userinfo(authority_and_path: &str) -> &str {
-    authority_and_path
-        .find('@')
-        .map(|i| &authority_and_path[i + 1..])
-        .unwrap_or(authority_and_path)
-}
-
-fn known_repo(host: String, owner: String, name: String) -> RemoteClass {
-    RemoteClass::Known(ScmRepo {
-        provider: "gitlab",
-        host,
-        owner,
-        name,
-    })
-}
-
-fn looks_like_gitlab_host(host: &str, config: &GitLabConfig) -> bool {
-    let host_lc = host.to_ascii_lowercase();
-    host_lc == "gitlab.com"
-        || host_lc.ends_with(".gitlab.com")
+    is_gitlab_com_host(host)
+        || host.ends_with(".gitlab.com")
         || config
             .allowed_hosts
             .iter()
-            .any(|allowed| allowed.to_ascii_lowercase() == host_lc)
+            .any(|allowed| allowed.eq_ignore_ascii_case(host))
 }
 
-fn gated(host: &str, config: &GitLabConfig, owner: String, name: String) -> RemoteClass {
-    if !looks_like_gitlab_host(host, config) {
+pub(crate) fn classify_resolved(remote: &ResolvedRemote, config: &GitLabConfig) -> RemoteClass {
+    let host = match remote.http_port {
+        Some(port) => format!("{}:{port}", remote.host),
+        None => canonical_host(&remote.host).to_string(),
+    };
+    if !is_host_allowed(&host, config) {
         return RemoteClass::Unknown;
     }
-    if !is_host_allowed(host, config) {
-        return RemoteClass::Unsupported {
-            host: host.to_string(),
-            reason: "host not in VST_GITLAB_ALLOWED_HOSTS (gitlab.com is always allowed)"
-                .to_string(),
-        };
-    }
-    known_repo(host.to_string(), owner, name)
-}
-
-/// Classify a remote URL as GitLab when the host is allowed.
-pub fn classify_remote(remote_url: &str, config: &GitLabConfig) -> RemoteClass {
-    let trimmed = remote_url.trim();
-    if trimmed.is_empty() {
+    let Some((owner, name)) = remote.path.rsplit_once('/') else {
+        return RemoteClass::Unknown;
+    };
+    if name.is_empty() || owner.split('/').any(str::is_empty) {
         return RemoteClass::Unknown;
     }
-
-    if let Some(rest) = trimmed.strip_prefix("ssh://") {
-        let after = rest.strip_prefix("git@").unwrap_or(rest);
-        if let Some(slash) = after.find('/') {
-            let host = &after[..slash];
-            let path = strip_git_suffix(&after[slash + 1..]);
-            if let Some((owner, name)) = split_owner_name(path) {
-                return gated(host, config, owner, name);
-            }
-        }
-    }
-
-    if let Some(rest) = trimmed.strip_prefix("git@") {
-        if let Some(colon) = rest.find(':') {
-            let host = &rest[..colon];
-            let path = strip_git_suffix(&rest[colon + 1..]);
-            if let Some((owner, name)) = split_owner_name(path) {
-                return gated(host, config, owner, name);
-            }
-        }
-    }
-
-    if let Some(after) = trimmed
-        .strip_prefix("https://")
-        .or_else(|| trimmed.strip_prefix("http://"))
-    {
-        let after = strip_userinfo(after);
-        if let Some(slash) = after.find('/') {
-            let host = &after[..slash];
-            let path = strip_git_suffix(&after[slash + 1..]);
-            if let Some((owner, name)) = split_owner_name(path) {
-                return gated(host, config, owner, name);
-            }
-        }
-    }
-
-    RemoteClass::Unknown
+    RemoteClass::Known(ScmRepo {
+        provider: ScmProviderKind::Gitlab,
+        host,
+        owner: owner.to_owned(),
+        name: name.to_owned(),
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use super::*;
+
+    fn classify_remote(url: &str, config: &GitLabConfig) -> RemoteClass {
+        ResolvedRemote::resolve(url).map_or(RemoteClass::Unknown, |remote| {
+            classify_resolved(&remote, config)
+        })
+    }
+
+    #[test]
+    fn altssh_gitlab_com_normalises_to_gitlab_com() {
+        let config = GitLabConfig::default();
+        assert!(matches!(
+            classify_remote("ssh://git@altssh.gitlab.com:443/acme/repo.git", &config),
+            RemoteClass::Known(r) if r.host == "gitlab.com"
+        ));
+    }
 
     #[test]
     fn gitlab_com_https() {
         let config = GitLabConfig::default();
         assert!(matches!(
             classify_remote("https://gitlab.com/acme/repo.git", &config),
-            RemoteClass::Known(r) if r.provider == "gitlab" && r.host == "gitlab.com"
+            RemoteClass::Known(r) if r.provider == ScmProviderKind::Gitlab && r.host == "gitlab.com"
         ));
     }
 
@@ -143,7 +86,7 @@ mod tests {
                 &config
             ),
             RemoteClass::Known(r)
-                if r.provider == "gitlab"
+                if r.provider == ScmProviderKind::Gitlab
                     && r.host == "gitlab.com"
                     && r.owner == "parth-gupta-group"
                     && r.name == "Test-project"
@@ -163,7 +106,7 @@ mod tests {
     fn self_managed_allowlisted_host_is_known() {
         let config = GitLabConfig {
             allowed_hosts: vec!["gitlab.corp.example".to_string()],
-            host_tokens: HashMap::new(),
+            ..GitLabConfig::default()
         };
         assert!(matches!(
             classify_remote("https://gitlab.corp.example/acme/repo.git", &config),
@@ -172,10 +115,20 @@ mod tests {
     }
 
     #[test]
+    fn self_managed_https_preserves_custom_port() {
+        let config = GitLabConfig {
+            allowed_hosts: vec!["gitlab.internal:8443".into()],
+            ..GitLabConfig::default()
+        };
+        let class = classify_remote("https://gitlab.internal:8443/acme/repo.git", &config);
+        assert!(matches!(class, RemoteClass::Known(repo) if repo.host == "gitlab.internal:8443"));
+    }
+
+    #[test]
     fn self_managed_allowed() {
         let config = GitLabConfig {
             allowed_hosts: vec!["gitlab.internal".to_string()],
-            host_tokens: HashMap::new(),
+            ..GitLabConfig::default()
         };
         let class = classify_remote("git@gitlab.internal:group/sub/repo.git", &config);
         assert!(matches!(

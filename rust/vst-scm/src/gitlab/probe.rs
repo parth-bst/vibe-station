@@ -11,16 +11,6 @@ pub enum ProbeOutcome {
     Transient,
 }
 
-pub fn default_api_base() -> String {
-    if let Ok(override_base) = std::env::var("VST_GITLAB_API_BASE") {
-        let trimmed = override_base.trim();
-        if !trimmed.is_empty() {
-            return trimmed.to_string();
-        }
-    }
-    "https://gitlab.com/api/v4".to_string()
-}
-
 pub async fn probe_gitlab_token(api_base: &str, token: &str) -> ProbeOutcome {
     let client = match reqwest::Client::builder().timeout(PROBE_TIMEOUT).build() {
         Ok(c) => c,
@@ -40,7 +30,6 @@ pub async fn probe_gitlab_token(api_base: &str, token: &str) -> ProbeOutcome {
     match response.status().as_u16() {
         200 => ProbeOutcome::Valid,
         401 | 403 => ProbeOutcome::Rejected,
-        429 | 500..=599 => ProbeOutcome::Transient,
         _ => ProbeOutcome::Transient,
     }
 }

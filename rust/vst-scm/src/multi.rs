@@ -1,77 +1,10 @@
-//! Multi-provider SCM dispatch — first matching provider wins classify.
+//! Dispatch over the configured forge providers.
 
-use std::path::Path;
+use crate::gitlab::GitlabProvider;
+use crate::provider::ScmProvider;
+use crate::remote::{RemoteClass, ResolvedRemote, ScmProviderKind};
+use crate::{GitLabConfig, GithubProvider, GITHUB_API_BASE};
 use std::sync::Arc;
-
-use crate::config::GitLabConfig;
-use crate::github::{
-    classify_remote as classify_github, fetch_all, list_accounts_with, AccountsOutcome,
-};
-use crate::gitlab::provider::GitlabProvider;
-use crate::outcome::Merged;
-use crate::provider::{github_queries, remap_github_merged, BoxFuture, ScmProvider};
-use crate::remote::{RemoteClass, ScmRepo};
-
-/// Production GitHub API base URL.
-pub const GITHUB_API_BASE: &str = "https://api.github.com";
-
-pub struct GithubProvider {
-    api_base: String,
-}
-
-impl GithubProvider {
-    pub fn new(api_base: impl Into<String>) -> Self {
-        Self {
-            api_base: api_base.into(),
-        }
-    }
-}
-
-impl ScmProvider for GithubProvider {
-    fn key(&self) -> &'static str {
-        "github"
-    }
-
-    fn classify_remote(&self, url: &str) -> RemoteClass {
-        classify_github(url)
-    }
-
-    fn fetch_batch(&self, queries: Vec<(ScmRepo, String)>) -> BoxFuture<'static, Merged> {
-        let base = self.api_base.clone();
-        Box::pin(async move {
-            let outcome =
-                list_accounts_with(Path::new("gh"), |key: &str| std::env::var(key).ok()).await;
-            let accounts = match outcome {
-                AccountsOutcome::Accounts(accts) => accts,
-                AccountsOutcome::NoCredentials => {
-                    return queries
-                        .iter()
-                        .map(|(repo, branch)| {
-                            (
-                                repo.query_key(branch),
-                                crate::github::AccountMergedOutcome::Unauthorized,
-                            )
-                        })
-                        .collect();
-                }
-                AccountsOutcome::Transient(_) => {
-                    return queries
-                        .iter()
-                        .map(|(repo, branch)| {
-                            (
-                                repo.query_key(branch),
-                                crate::github::AccountMergedOutcome::Transient,
-                            )
-                        })
-                        .collect();
-                }
-            };
-            let gh_queries = github_queries(&queries);
-            let legacy = fetch_all(&base, &accounts, &gh_queries).await;
-            remap_github_merged(legacy, &queries)
-        })
-    }
-}
 
 pub struct Multi {
     providers: Vec<Arc<dyn ScmProvider>>,
@@ -79,12 +12,10 @@ pub struct Multi {
 
 impl Multi {
     pub fn from_env() -> Self {
-        Self {
-            providers: vec![
-                Arc::new(GithubProvider::new(GITHUB_API_BASE)),
-                Arc::new(GitlabProvider::new(GitLabConfig::from_env())),
-            ],
-        }
+        Self::with_providers(vec![
+            Arc::new(GithubProvider::new(GITHUB_API_BASE)),
+            Arc::new(GitlabProvider::new(GitLabConfig::from_env())),
+        ])
     }
 
     pub fn with_providers(providers: Vec<Arc<dyn ScmProvider>>) -> Self {
@@ -92,30 +23,65 @@ impl Multi {
     }
 
     pub fn classify(&self, url: &str) -> RemoteClass {
-        for provider in &self.providers {
-            let class = provider.classify_remote(url);
-            match &class {
-                RemoteClass::Known(_) | RemoteClass::Unsupported { .. } => return class,
+        ResolvedRemote::resolve(url).map_or(RemoteClass::Unknown, |remote| {
+            self.classify_resolved(&remote)
+        })
+    }
+
+    fn classify_resolved(&self, remote: &ResolvedRemote) -> RemoteClass {
+        let mut fallback = RemoteClass::Unknown;
+        for provider in self.providers() {
+            match provider.classify(remote) {
+                known @ RemoteClass::Known(_) => return known,
+                unsupported @ RemoteClass::Unsupported { .. } => fallback = unsupported,
                 RemoteClass::Unknown | RemoteClass::Transient => {}
             }
         }
-        RemoteClass::Unknown
+        fallback
     }
 
-    pub fn provider(&self, key: &str) -> Option<Arc<dyn ScmProvider>> {
-        self.providers.iter().find(|p| p.key() == key).cloned()
+    pub fn providers(&self) -> impl Iterator<Item = &dyn ScmProvider> {
+        self.providers.iter().map(Arc::as_ref)
     }
 
-    pub fn provider_keys(&self) -> Vec<&'static str> {
-        self.providers.iter().map(|p| p.key()).collect()
+    pub fn provider(&self, kind: ScmProviderKind) -> Option<&dyn ScmProvider> {
+        self.providers().find(|provider| provider.kind() == kind)
+    }
+
+    pub fn invalidate_if_no_credentials(&self) {
+        for provider in self.providers() {
+            provider.invalidate_if_no_credentials();
+        }
     }
 }
 
-pub fn default_github_account_source(
-) -> Arc<dyn Fn() -> BoxFuture<'static, AccountsOutcome> + Send + Sync> {
-    Arc::new(|| {
-        Box::pin(async {
-            list_accounts_with(Path::new("gh"), |key: &str| std::env::var(key).ok()).await
-        })
-    })
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ssh_aliases_and_explicit_hosts_reach_the_gitlab_provider() {
+        let config = GitLabConfig {
+            allowed_hosts: vec!["gitlab.example.test".into()],
+            ..GitLabConfig::default()
+        };
+        let scm = Multi::with_providers(vec![
+            Arc::new(GithubProvider::new(GITHUB_API_BASE)),
+            Arc::new(GitlabProvider::new(config)),
+        ]);
+        let ssh_config = "Host gitlab-work\n HostName gitlab.com\nHost gitlab.example.test\n HostName gitlab.example.test";
+        for (remote, host) in [
+            ("git@gitlab-work:group/sub/repo.git", "gitlab.com"),
+            (
+                "git@gitlab.example.test:group/sub/repo.git",
+                "gitlab.example.test",
+            ),
+        ] {
+            let remote = ResolvedRemote::with_config(remote, Some(ssh_config), "").unwrap();
+            assert!(
+                matches!(scm.classify_resolved(&remote), RemoteClass::Known(repo)
+                if repo.provider == ScmProviderKind::Gitlab && repo.host == host && repo.owner == "group/sub")
+            );
+        }
+    }
 }

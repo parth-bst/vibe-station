@@ -7,7 +7,6 @@ license.workspace = true
 
 [dependencies]
 vst-types = { workspace = true }
-vst-proc = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }
