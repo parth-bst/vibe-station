@@ -2198,10 +2198,21 @@ mod muse_plugin {
     }
 
     #[test]
-    fn muse_stays_tmux_only_until_the_acp_fixture_lands() {
+    fn muse_defaults_tmux_with_json_offered_after_the_acp_fixture() {
+        // D15 (Phase 5): the 5.1 live fixture proved `muse acp`, so
+        // `supports_json` flips to true while the default channel stays
+        // Tmux (agy precedent) — the plugin's default_channel is Tmux.
         let p = create_muse_plugin();
         assert_eq!(p.default_channel(), Channel::Tmux);
-        assert!(!p.supports_json());
+        assert!(p.supports_json());
+        // D16 `identical` + D18 wiring: ACP is driven natively, its id is
+        // the native resume id, json→tty resume stays supported (default
+        // `true`, explicitly NOT cursor's `false`), and the toggle has a
+        // native-history importer.
+        assert!(p.supports_acp());
+        assert!(p.acp_session_id_is_native());
+        assert!(p.supports_json_to_terminal_resume());
+        assert!(p.native_history_importer().is_some());
     }
 
     #[test]

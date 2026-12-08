@@ -187,14 +187,15 @@ async fn muse_supported_cli_and_mode_create() {
     let routes =
         ModeRoutes::new(store, Broadcaster::new(16)).with_modes_file(dir.path().join("modes.json"));
 
-    // `GET /supported-clis` contains muse (tmux-only until the ACP fixture lands).
+    // `GET /supported-clis` contains muse (D15: the 5.1 ACP fixture landed,
+    // so json is offered while the default channel stays Tmux).
     let supported = routes.list_supported_clis().await;
     let muse = supported
         .iter()
         .find(|s| s.id == CliId::Muse)
         .expect("supported-clis contains muse");
     assert_eq!(muse.default_channel, vst_types::Channel::Tmux);
-    assert!(!muse.supports_json);
+    assert!(muse.supports_json);
 
     // `POST /modes { cli: "muse" }` accepts the new wire value.
     let created = routes

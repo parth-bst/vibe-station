@@ -1,10 +1,10 @@
 //! `muse` (Muse Code) plugin.
 //!
-//! Terminal channel only (`Channel::Tmux`): the `muse` TUI, launched bare
-//! (interactive) with `--model <id>` when a mode sets one. There is no
-//! short `-m` flag — root help lists only `--model <MODEL>` — and no
-//! `--session-id` / pre-mint flag, so the daemon cannot assign the native
-//! chat id up front (contrast pi's `--session-id`, cursor's `create-chat`).
+//! Terminal channel: the `muse` TUI, launched bare (interactive) with
+//! `--model <id>` when a mode sets one. There is no short `-m` flag — root
+//! help lists only `--model <MODEL>` — and no `--session-id` / pre-mint
+//! flag, so the daemon cannot assign the native chat id up front (contrast
+//! pi's `--session-id`, cursor's `create-chat`).
 //!
 //! Delivery is post-launch paste (R3): neither the task nor the system prompt
 //! rides argv. muse exposes no `--system-prompt` / `--append-system-prompt`
@@ -20,13 +20,18 @@
 //! `XDG_CONFIG_HOME`); the plugin never reads credential files or keychains
 //! and injects no API key env (Decision 2). `get_environment` is empty.
 //!
-//! Rich Chat is deferred (plan Decision 1, R2): `supports_json` stays at its
-//! default `false`, no `run_turn` / ACP methods are implemented, and
-//! `acp_session_id_is_native` stays at its default `false` — there is no ACP
-//! session id to compare until an `muse acp` fixture proves the channel.
-//! `native_history_importer` is `None`: there is no proven at-rest Rich Chat
-//! transcript to backfill (the terminal pane itself is the history), and
-//! importing history remains preferred once a store is proven readable.
+//! Rich Chat (json) channel: `muse acp` speaks ACP v1 over stdio natively
+//! (omp precedent — no adapter crate, Decision 14). The live fixture
+//! (plan Phase 5.1) proved initialize → session/new → prompt → end_turn,
+//! a tool turn fully unattended under the default `allowAll` mode, and
+//! fresh-process `session/load` replaying the full history. `default_channel`
+//! stays `Tmux` (agy precedent, Decision 15): new modes default to the
+//! proven terminal path and the toggle offers Rich Chat once the fixture
+//! passes. Two-identity strategy: `identical` — the ACP `session/new` id
+//! IS the native resume id (Decision 16 fixture verdict), so this plugin
+//! implements `acp_session_id_is_native` only, and `first_turn_session_init`
+//! stores the ACP id in `agent_chat_id`. History import runs over
+//! `session.jsonl` (`muse_import.rs`, Decision 18).
 //!
 //! Chat identity: muse mints its own UUIDs, stored globally at
 //! `~/.local/share/muse/sessions/<yyyy>/<mm>/<dd>/<uuid>/session.jsonl` —
@@ -49,12 +54,20 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use vst_types::Channel;
+use agent_client_protocol::schema::v1::{ContentBlock, TextContent};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use vst_types::{Channel, NormalizedEventKind, NormalizedEventProvider};
 
+use crate::acp_connection::AcpLaunchSpec;
+use crate::acp_run_turn::{run_turn_acp, RunTurnAcpParams};
+use crate::claude::format_skill_directive;
 use crate::plugin::{
-    AgentPlugin, AsyncResult, CaptureArgs, ComposePromptInput, ComposePromptResult, LaunchConfig,
-    ListModelsResult, PromptDelivery, ReadySignal, RestoreArgs,
+    base_event, AgentPlugin, AsyncResult, CaptureArgs, ComposePromptInput, ComposePromptResult,
+    LaunchConfig, ListModelsResult, PromptDelivery, ReadySignal, RestoreArgs, SkillInvocation,
+    TurnContext, TurnInput,
 };
 
 /// `muse` (Muse Code) CLI plugin.
@@ -82,7 +95,7 @@ fn is_muse_session_id(id: &str) -> bool {
 /// The launcher documents no data-dir override (only `MUSE_AUTH_PATH` /
 /// `XDG_CONFIG_HOME` for auth), so no env var is honored here — inventing one
 /// would point the lookup at a store the CLI never writes.
-fn muse_sessions_root(account_dir: Option<&Path>) -> PathBuf {
+pub(crate) fn muse_sessions_root(account_dir: Option<&Path>) -> PathBuf {
     // System login only (Decision 7): `account_dir` is always `None` in
     // practice. Honor it anyway so a future accounts path reads the right
     // store instead of silently reading the System one (Decision 6 pattern).
@@ -99,7 +112,7 @@ fn muse_sessions_root(account_dir: Option<&Path>) -> PathBuf {
 /// Find `<root>/<yyyy>/<mm>/<dd>/<uuid>/session.jsonl` without knowing the
 /// date partitions: bounded 4-deep walk (mirrors `pi.rs`'s depth-bounded
 /// search, no symlink following).
-fn find_muse_session_file(root: &Path, uuid: &str) -> Option<PathBuf> {
+pub(crate) fn find_muse_session_file(root: &Path, uuid: &str) -> Option<PathBuf> {
     let mut stack: Vec<(PathBuf, u8)> = vec![(root.to_path_buf(), 0)];
     while let Some((dir, depth)) = stack.pop() {
         let entries = match std::fs::read_dir(&dir) {
@@ -201,6 +214,34 @@ pub(crate) fn parse_muse_list_models(stdout: &str) -> Vec<String> {
         .filter(|l| seen.insert((*l).to_string()))
         .map(str::to_string)
         .collect()
+}
+
+/// Launch spec for the Rich Chat agent: `muse acp` (ACP v1 over stdio — no
+/// adapter crate, Decision 14, omp precedent `omp.rs`). `--model` rides at
+/// process start when set (a model change rebuilds the connection); no
+/// settings/config flags ever ride argv (Decisions 8/10). The only env is
+/// `MUSE_NO_AUTO_UPDATE=1`: it keeps update notices off the JSON-RPC stdout
+/// (fixture hygiene); the subscription file is opened by the `muse`
+/// launcher itself — no credential/API-key var is ever injected (D2).
+pub fn muse_acp_spec(cwd: &Path, model: Option<&str>) -> AcpLaunchSpec {
+    let mut args = vec!["acp".to_string()];
+    if let Some(model) = model.filter(|m| !m.is_empty()) {
+        args.push("--model".to_string());
+        args.push(model.to_string());
+    }
+    AcpLaunchSpec {
+        command: "muse".to_string(),
+        args,
+        cwd: cwd.to_path_buf(),
+        env: std::collections::HashMap::from([(
+            "MUSE_NO_AUTO_UPDATE".to_string(),
+            "1".to_string(),
+        )]),
+        initialize_timeout_ms: None,
+        prompt_timeout_ms: None,
+        reap_detached_descendants: false,
+        open_tool_idle_timeout_ms: None,
+    }
 }
 
 impl AgentPlugin for MusePlugin {
@@ -383,21 +424,85 @@ impl AgentPlugin for MusePlugin {
         })
     }
 
-    // ---- Rich Chat: deliberately unimplemented (Decision 1, R2) ----
+    // ---- Rich Chat (Phase 5, fixture-gated by D15) ----
     //
-    // `supports_json` stays at its default `false`, so the json channel is
-    // never offered for muse; `run_turn` keeps its closed-channel default and
-    // `supports_acp` its `false`. `capture_native_chat_id` is not implemented
-    // (there is no ACP id to read back while tmux-only), and
-    // `acp_session_id_is_native` keeps its default `false` for the same
-    // reason — both are revisited only with an `muse acp` fixture.
+    // The 5.1 live fixture proved initialize → session/new → prompt →
+    // end_turn, a tool turn fully unattended under `allowAll`, and
+    // fresh-process `session/load` replaying history — so `supports_json`
+    // flips to true (D15). `default_channel()` stays `Tmux` (agy
+    // precedent): new modes keep the proven terminal path; the toggle
+    // offers Rich Chat. Tray/steering stay at their defaults (D17).
 
-    // ---- history import: deliberately None ----
-    //
-    // No at-rest Rich Chat transcript has been proven readable, so the toggle
-    // reports `historyImported: false` and the UI warns. Importing terminal
-    // history stays preferred: implement `native_history_importer` once a
-    // store for it is proven (AGENTS.md § Agent plugin).
+    fn supports_json(&self) -> bool {
+        true
+    }
+
+    fn supports_acp(&self) -> bool {
+        true
+    }
+
+    /// `identical`: the ACP `session/new` id is muse's own resume id (the
+    /// fixture found the ACP id as the on-disk session dir, the indexed
+    /// session-store id, and the stream id). `capture_native_chat_id` is
+    /// deliberately NOT implemented (D16 omp/agy precedent); only this.
+    fn acp_session_id_is_native(&self) -> bool {
+        true
+    }
+
+    fn native_history_importer(
+        &self,
+    ) -> Option<&'static dyn crate::native_history_importer::NativeHistoryImporter> {
+        Some(crate::muse_import::muse_history_importer())
+    }
+
+    fn format_skill_directive(
+        &self,
+        message: &str,
+        skill_invocations: Option<&[SkillInvocation]>,
+    ) -> String {
+        format_skill_directive(message, skill_invocations)
+    }
+
+    fn run_turn(
+        &self,
+        input: TurnInput,
+        ctx: TurnContext,
+        cancel: CancellationToken,
+    ) -> mpsc::UnboundedReceiver<vst_types::NormalizedEvent> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let params = RunTurnAcpParams {
+            provider: NormalizedEventProvider::Muse,
+            build_spec: Box::new(|ctx| muse_acp_spec(&ctx.cwd, ctx.model.as_deref())),
+            enrich: None,
+            // `identical`: the ACP session id is muse's resume id (D16).
+            first_turn_session_init: Some(Arc::new(|ctx, acp_id| {
+                let mut ev = base_event(
+                    &ctx.session.id,
+                    NormalizedEventProvider::Muse,
+                    NormalizedEventKind::SessionInit,
+                );
+                ev.agent_chat_id = Some(acp_id.to_string());
+                ev
+            })),
+            // muse exposes no system-prompt flag (Decision 10), so the
+            // system prompt is prepended to the message on the first turn
+            // (agy precedent).
+            build_prompt_blocks: Box::new(|_ctx, input, system| {
+                let message = match system {
+                    Some(sys) if !sys.is_empty() && input.is_first_turn => {
+                        format!("{sys}\n\n{}", input.message)
+                    }
+                    _ => input.message.clone(),
+                };
+                vec![ContentBlock::Text(TextContent::new(message))]
+            }),
+            emit_refusal_error: false,
+            stuck_turn_idle_ms: None,
+            stuck_turn_cancel_grace_ms: None,
+        };
+        tokio::spawn(run_turn_acp(tx, input, ctx, cancel, params));
+        rx
+    }
 
     /// Subscription plan usage via `muse usage --json` (Decision 13, R13/R14).
     /// Probe-backed like the other harnesses; failures fold into the result
@@ -462,6 +567,36 @@ mod tests {
         assert!(parse_muse_list_models("login-required\n").is_empty());
         assert!(parse_muse_list_models("not-a-model\n").is_empty());
         assert!(parse_muse_list_models("MUSE-ember-1.0\n").is_empty());
+    }
+
+    #[test]
+    fn muse_acp_spec_is_bare_acp_with_model_only_when_set() {
+        // 5.T1: args == ["acp"] (+ --model when set), command == "muse",
+        // cwd passthrough; spawn env is exactly MUSE_NO_AUTO_UPDATE=1 (no
+        // credential/API-key vars, D2); no settings/config flags on argv.
+        let bare = muse_acp_spec(Path::new("/tmp"), None);
+        assert_eq!(bare.command, "muse");
+        assert_eq!(bare.args, vec!["acp".to_string()]);
+        assert_eq!(bare.cwd, Path::new("/tmp"));
+        assert_eq!(
+            bare.env,
+            std::collections::HashMap::from([("MUSE_NO_AUTO_UPDATE".to_string(), "1".to_string())])
+        );
+
+        let with = muse_acp_spec(Path::new("/w"), Some("muse-ember-1.0"));
+        assert_eq!(with.command, "muse");
+        assert_eq!(
+            with.args,
+            vec![
+                "acp".to_string(),
+                "--model".to_string(),
+                "muse-ember-1.0".to_string()
+            ]
+        );
+        assert_eq!(with.cwd, Path::new("/w"));
+
+        let empty = muse_acp_spec(Path::new("/w"), Some(""));
+        assert_eq!(empty.args, vec!["acp".to_string()]);
     }
 
     #[test]

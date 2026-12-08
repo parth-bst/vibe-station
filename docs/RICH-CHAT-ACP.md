@@ -264,7 +264,7 @@ each plugin declares it only by which optional methods it implements:
 | codex | `bridged` | No — but `codex-acp`'s `session/new` sets `sessionId` directly to codex's native `thread_id`, so the native id is trivially recoverable with no separate lookup | `capture_native_chat_id` (trivial: adopts ACP session id verbatim) | `true` (default) | Resumes correctly via `codex resume <id>` |
 | pi | no ACP / no json channel | N/A — no ACP layer exists for pi | not implemented | `true` (default, but meaningless — json channel is never offered for pi) | N/A — terminal only |
 | omp | `identical` | Yes | not implemented | `true` (default) | Resumes correctly via `omp --resume <id>` |
-| muse | tmux-only, no ACP channel yet | N/A — no ACP layer exists for muse (unverified: `muse acp` fixture pending, plan R2) | not implemented | `true` (default, but meaningless — json channel is never offered for muse) | N/A — terminal only |
+| muse | `identical` | Yes — the ACP `session/new` id is muse's own resume id (fixture-verified: ACP id is the on-disk session dir, the indexed session-store id, and the stream id; fresh-process `session/load` replays history) | not implemented | `true` (default) | Resumes correctly via `muse resume <id>` |
 
 > **History import for omp:** omp's terminal turns are imported into Rich Chat
 > after a tty→json toggle (`historyImported: true`) by reading its session
@@ -273,6 +273,15 @@ each plugin declares it only by which optional methods it implements:
 > Implemented via `AgentPlugin::native_history_importer()`; see
 > `rust/vst-agents/src/omp_import.rs` and the "History import" section of
 > `docs/PLUGINS.md`.
+
+> **History import for muse:** muse's terminal turns are imported the same
+> way by reading `~/.local/share/muse/sessions/**/<uuid>/session.jsonl`
+> directly — user turns from `runtime.user_intent.accepted` markers,
+> assistant text from `run:assistant_message_committed`, tool rows from
+> `run:assistant_tool_calls_committed` / `run:tool_result_batch_committed` —
+> with the watermark sealed on json→tty so ACP-written turns are never
+> re-imported. Implemented via `AgentPlugin::native_history_importer()`;
+> see `rust/vst-agents/src/muse_import.rs`.
 
 Per-CLI native-id resolvers live in `rust/vst-agents/src/native_chat_id.rs`; opencode's
 absence there is meaningful (its id never needs out-of-band discovery).
@@ -304,7 +313,7 @@ flowchart LR
 | agy | No | none (no hook exists); polls per-session `--log-file` | **`refresh_chat_id_on_toggle`**, unconditional overwrite, single read | `capture_chat_id`, only if unset |
 | codex | No | `SessionStart` hook (`.codex/vibe-recorder.sh`) writes the thread id to `.vibe-station/agent-chat-ids/<sessionId>`; `capture_chat_id` / `get_restore_command` read it (per session, so two agents in one worktree never share a thread) | Not needed (ACP session id IS the native thread_id) | `capture_chat_id`, only if unset |
 | pi | No | Pre-assigned: launched with `--session-id <vst session id>` (pi creates it if missing, resumes it otherwise); `capture_chat_id` returns that id | N/A — no Rich Chat | `capture_chat_id`, only if unset |
-| muse | No (no pre-mint flag exists) | Stored id only, re-validated against `~/.local/share/muse/sessions/**/<uuid>/session.jsonl` (user-turn marker required); never a cwd-keyed "newest chat" guess | N/A — no Rich Chat | Re-validation only: the terminal cannot move to an unknown id (`resume` needs the stored one) |
+| muse | No (no pre-mint flag exists) | Stored id only, re-validated against `~/.local/share/muse/sessions/**/<uuid>/session.jsonl` (user-turn marker required); never a cwd-keyed "newest chat" guess | N/A — terminal cannot move to an unknown id (`resume` needs the stored one); Rich Chat learns the id from `session/new` (`first_turn_session_init`) | Re-validation only |
 
 Rules that matter:
 - Every JSON turn's `session_init.agentChatId` is adopted **only if unset** (or
