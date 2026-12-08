@@ -149,6 +149,7 @@ fn make_project(id: &str) -> ProjectRecord {
 
 fn make_worktree(id: &str) -> WorktreeRecord {
     WorktreeRecord {
+        name_source: None,
         id: id.into(),
         name: Some("wt".into()),
         branch: "wip/wt".into(),
@@ -960,6 +961,7 @@ fn worktree_routes(store: &StoreHandle, accounts: Option<AccountsHandle>) -> Wor
         Arc::new(JsonAgentRegistry::new()),
         vst_proc::test_support::isolated_tmux(),
         3999,
+        Arc::new(vst_scm::Multi::with_providers(Vec::new())),
     )
     .with_accounts(accounts)
 }

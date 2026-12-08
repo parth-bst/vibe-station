@@ -67,16 +67,17 @@ fn rust_open_of_node_db_is_a_schema_noop() {
     let expected = std::fs::read_to_string(dir.join("schema-dump.sql")).unwrap();
 
     // The Node fixture stays pristine. Since then the Rust migration has added
-    // exactly TWO columns to `sessions` (plus one new table, below) via `add_column_if_missing`:
-    // `prStaleSince` (poller-redesign Phase 1) and `accountId` (multi-account,
-    // appended last); anything else would still be drift.
+    // exactly three columns to `sessions` (plus one new table, below) via `add_column_if_missing`:
+    // `prStaleSince` (poller-redesign Phase 1), `accountId` (multi-account),
+    // and `prProvider` (forge of the stored PR status, appended last).
+    // Anything else would still be drift.
     let expected = expected.replace(
         "prErrorKind TEXT, modeIcon",
         "prErrorKind TEXT, prStaleSince TEXT, modeIcon",
     );
     let expected = expected.replace(
         "handoffCarryOver TEXT)",
-        "handoffCarryOver TEXT, accountId TEXT)",
+        "handoffCarryOver TEXT, accountId TEXT, prProvider TEXT)",
     );
 
     // ...and one additive TABLE, `draft_texts` (draft-text-sync), which sorts
@@ -92,6 +93,25 @@ fn rust_open_of_node_db_is_a_schema_noop() {
         "CREATE TABLE shared_prefs (\n      key       TEXT PRIMARY KEY,\n      value     TEXT NOT NULL,\n      revision  INTEGER NOT NULL,\n      updatedAt TEXT NOT NULL,\n      clientId  TEXT\n    );\nCREATE TABLE tunnel_state (",
     );
 
+    // ...and the one deliberate rebuild (agent self-naming): the Node-era
+    // `nameSource` CHECK is widened to accept 'agent'. SQLite cannot alter a
+    // CHECK in place, so the table is rebuilt and renamed, and the stored DDL
+    // then names it with SQLite's quoted `"sessions"`.
+    let expected = expected
+        .replace(
+            "nameSource IN ('auto','user')",
+            "nameSource IN ('auto','user','agent')",
+        )
+        .replace("CREATE TABLE sessions (", "CREATE TABLE \"sessions\" (");
+
+    // ...and `worktrees.nameSource` (separate worktree self-naming), appended
+    // last via `add_column_if_missing`. Anchored on `branchIsPlaceholder` so
+    // the `projects` table's identical `lspEnabled INTEGER, openFiles TEXT)`
+    // tail is not matched.
+    let expected = expected.replace(
+        "branchIsPlaceholder INTEGER NOT NULL DEFAULT 0\n    , lspEnabled INTEGER, openFiles TEXT)",
+        "branchIsPlaceholder INTEGER NOT NULL DEFAULT 0\n    , lspEnabled INTEGER, openFiles TEXT, nameSource TEXT)",
+    );
     let conn = Connection::open(&copy).unwrap();
     // The migration runner's open pass must be a no-op for the Node schema
     // apart from those additive columns/table: no error, no other drift.

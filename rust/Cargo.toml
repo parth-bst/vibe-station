@@ -16,6 +16,7 @@ members = [
     "vst-rpc",
     "vst-agents",
     "vst-agy-stream-acp",
+    "vst-scm",
     "vst-lifecycle",
     "vst-diffstat",
     "vst-harness-limits",
@@ -28,7 +29,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.0.10-beta"
+version = "0.0.11-beta"
 edition = "2021"
 rust-version = "1.77"
 license = "MIT"
@@ -65,6 +66,7 @@ vst-git = { path = "vst-git" }
 vst-rpc = { path = "vst-rpc" }
 vst-agents = { path = "vst-agents" }
 vst-agy-stream-acp = { path = "vst-agy-stream-acp" }
+vst-scm = { path = "vst-scm" }
 vst-lifecycle = { path = "vst-lifecycle" }
 vst-diffstat = { path = "vst-diffstat" }
 vst-harness-limits = { path = "vst-harness-limits" }

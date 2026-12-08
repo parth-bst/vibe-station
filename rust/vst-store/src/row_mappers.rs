@@ -4,8 +4,9 @@
 //! (`0`/`1`, never `true`/`false`).
 
 use vst_types::{
-    Channel, DraftConfig, LifecycleState, PrErrorKind, PrState, ProjectRecord, SessionLifecycle,
-    SessionNameSource, SessionRecord, SessionType, TranscriptKind, TranscriptRef, WorktreeRecord,
+    Channel, DraftConfig, ForgeProvider, LifecycleState, PrErrorKind, PrState, ProjectRecord,
+    SessionLifecycle, SessionNameSource, SessionRecord, SessionType, TranscriptKind, TranscriptRef,
+    WorktreeRecord,
 };
 
 /// Coerce an INTEGER "boolean" column value (`0`/`1`) to `bool`.
@@ -59,6 +60,7 @@ fn parse_name_source(s: &str) -> Option<SessionNameSource> {
     match s {
         "auto" => Some(SessionNameSource::Auto),
         "user" => Some(SessionNameSource::User),
+        "agent" => Some(SessionNameSource::Agent),
         _ => None,
     }
 }
@@ -66,6 +68,7 @@ fn name_source_str(s: SessionNameSource) -> &'static str {
     match s {
         SessionNameSource::Auto => "auto",
         SessionNameSource::User => "user",
+        SessionNameSource::Agent => "agent",
     }
 }
 
@@ -154,6 +157,21 @@ pub(crate) fn pr_error_kind_str(k: PrErrorKind) -> &'static str {
     }
 }
 
+fn parse_forge_provider(s: &str) -> Option<ForgeProvider> {
+    match s {
+        "github" => Some(ForgeProvider::Github),
+        "gitlab" => Some(ForgeProvider::Gitlab),
+        _ => None,
+    }
+}
+
+pub(crate) fn forge_provider_str(provider: ForgeProvider) -> &'static str {
+    match provider {
+        ForgeProvider::Github => "github",
+        ForgeProvider::Gitlab => "gitlab",
+    }
+}
+
 /// The raw `sessions` row shape as stored in the DB.
 #[derive(Clone, Debug, Default)]
 pub struct SessionRow {
@@ -200,6 +218,8 @@ pub struct SessionRow {
     pub pr_error_kind: Option<String>,
     /// When the shown PR value went stale (ISO8601); NULL means fresh.
     pub pr_stale_since: Option<String>,
+    /// `github` / `gitlab`; NULL on rows written before the column existed.
+    pub pr_provider: Option<String>,
     /// The account the session runs under; NULL = the CLI's System login.
     pub account_id: Option<String>,
 }
@@ -224,6 +244,7 @@ pub fn row_to_session(row: &SessionRow) -> SessionRecord {
             error_kind: row.pr_error_kind.as_deref().and_then(parse_pr_error_kind),
             pr_branch: row.pr_branch.clone(),
             stale_since: row.pr_stale_since.clone(),
+            provider: row.pr_provider.as_deref().and_then(parse_forge_provider),
         })
     });
 
@@ -243,6 +264,7 @@ pub fn row_to_session(row: &SessionRow) -> SessionRecord {
         error_kind: None,
         pr_branch: None,
         stale_since: None,
+        provider: None,
     });
 
     SessionRecord {
@@ -364,6 +386,12 @@ pub fn session_to_row(
             .map(pr_error_kind_str)
             .map(str::to_string),
         pr_stale_since: session.pr.as_ref().and_then(|p| p.stale_since.clone()),
+        pr_provider: session
+            .pr
+            .as_ref()
+            .and_then(|p| p.provider)
+            .map(forge_provider_str)
+            .map(str::to_string),
         account_id: session.account_id.clone(),
     }
 }
@@ -387,6 +415,8 @@ pub struct WorktreeRow {
     pub lsp_enabled: Option<i64>,
     /// Durable open-file set, JSON array of relative paths.
     pub open_files: Option<String>,
+    /// `auto` / `user` / `agent`, or NULL for rows written before the column.
+    pub name_source: Option<String>,
 }
 
 fn parse_open_files(s: Option<&str>) -> Vec<String> {
@@ -398,6 +428,7 @@ pub fn row_to_worktree(row: &WorktreeRow, sessions: Vec<SessionRecord>) -> Workt
     WorktreeRecord {
         id: row.id.clone(),
         name: row.name.clone(),
+        name_source: row.name_source.as_deref().and_then(parse_name_source),
         branch: row.branch.clone(),
         // The DB column stores only 0/1 and cannot distinguish "absent" from
         // an explicit `false` (both map to 0), so a read always yields a
@@ -434,6 +465,7 @@ pub fn worktree_to_row(w: &WorktreeRecord, project_id: &str) -> WorktreeRow {
         branch_is_placeholder: bool_to_row(w.branch_is_placeholder.unwrap_or(false)),
         lsp_enabled: w.lsp_enabled.map(bool_to_row),
         open_files: Some(serde_json::to_string(&w.open_files).expect("open_files serializable")),
+        name_source: w.name_source.map(|n| name_source_str(n).to_string()),
     }
 }
 
