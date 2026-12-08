@@ -3,7 +3,7 @@
 //! Covers:
 //! - Modes:
 //!   - `load_modes`, `resolve_mode_id`, `json_unsupported_cli`, `find_mode`
-//!   - `GET /supported-clis` (returns all 6 CLIs with defaults, capabilities, native history support)
+//!   - `GET /supported-clis` (returns all 8 CLIs with defaults, capabilities, native history support)
 //!   - `GET /cli-models?cli=` (caches results with TTL, deduplicates concurrent requests)
 //!   - `GET /modes` (lists all modes from file/cache)
 //!   - `POST /modes` (validation: name 1-64, context <= 10000 (empty allowed), model <= 100, conflict 409, max 20 400, broadcasts `ModeCreated`)
@@ -69,6 +69,8 @@ async fn test_modes_pure_and_resolution_helpers() {
             context: "Be helpful".to_string(),
             created_at: "2026-09-15T00:00:00Z".to_string(),
             model: Some("claude-3-5-sonnet".to_string()),
+            effort: None,
+            contributor_mode: None,
             icon: None,
         },
         Mode {
@@ -78,6 +80,8 @@ async fn test_modes_pure_and_resolution_helpers() {
             context: "Be fast".to_string(),
             created_at: "2026-09-15T00:00:00Z".to_string(),
             model: None,
+            effort: None,
+            contributor_mode: None,
             icon: None,
         },
     ];
@@ -109,7 +113,7 @@ async fn test_modes_supported_clis_and_models() {
     let routes = ModeRoutes::new(store, broadcaster);
 
     let supported = routes.list_supported_clis().await;
-    assert_eq!(supported.len(), 7);
+    assert_eq!(supported.len(), 8);
 
     let claude = supported.iter().find(|s| s.id == CliId::Claude).unwrap();
     // claude has no hardcoded default model (the adapter/account default applies).
@@ -181,6 +185,200 @@ async fn test_modes_supported_clis_and_models() {
 }
 
 #[tokio::test]
+async fn muse_supported_cli_and_mode_create() {
+    let dir = tempdir().unwrap();
+    let store = StoreHandle::open(dir.path().join("vibe-station.db")).unwrap();
+    let routes =
+        ModeRoutes::new(store, Broadcaster::new(16)).with_modes_file(dir.path().join("modes.json"));
+
+    // `GET /supported-clis` contains muse (D15: the 5.1 ACP fixture landed,
+    // so json is offered while the default channel stays Tmux).
+    let supported = routes.list_supported_clis().await;
+    let muse = supported
+        .iter()
+        .find(|s| s.id == CliId::Muse)
+        .expect("supported-clis contains muse");
+    assert_eq!(muse.default_channel, vst_types::Channel::Tmux);
+    assert!(muse.supports_json);
+
+    // `POST /modes { cli: "muse" }` accepts the new wire value.
+    let created = routes
+        .create_mode(CreateModeBody {
+            name: "Muse Code".to_string(),
+            cli: CliId::Muse,
+            context: String::new(),
+            preset_id: None,
+            model: None,
+            effort: None,
+            contributor_mode: None,
+            icon: None,
+        })
+        .await
+        .expect("create_mode accepts cli muse");
+    assert_eq!(created.cli, CliId::Muse);
+
+    // `KNOWN_MODE_ICONS` accepts an explicit `muse` icon (3.5: the web-ui has
+    // no verified muse brand SVG yet, so the daemon must at least accept the
+    // key while the UI falls back to its generic glyph).
+    let with_icon = routes
+        .create_mode(CreateModeBody {
+            name: "Muse Icon".to_string(),
+            cli: CliId::Muse,
+            context: String::new(),
+            preset_id: None,
+            model: None,
+            effort: None,
+            contributor_mode: None,
+            icon: Some("muse".to_string()),
+        })
+        .await
+        .expect("create_mode accepts icon muse");
+    assert_eq!(with_icon.icon.as_deref(), Some("muse"));
+}
+
+#[tokio::test]
+async fn muse_create_with_effort_and_contributor_stores_both() {
+    // 6.T2: valid muse create stores effort + contributorMode (round-trip).
+    let dir = tempdir().unwrap();
+    let store = StoreHandle::open(dir.path().join("vibe-station.db")).unwrap();
+    let routes =
+        ModeRoutes::new(store, Broadcaster::new(16)).with_modes_file(dir.path().join("modes.json"));
+
+    let created = routes
+        .create_mode(CreateModeBody {
+            name: "Muse Tuned".to_string(),
+            cli: CliId::Muse,
+            context: String::new(),
+            preset_id: None,
+            model: None,
+            effort: Some("high".to_string()),
+            contributor_mode: Some("on".to_string()),
+            icon: None,
+        })
+        .await
+        .expect("valid effort/contributor create succeeds");
+    assert_eq!(created.effort.as_deref(), Some("high"));
+    assert_eq!(created.contributor_mode.as_deref(), Some("on"));
+
+    // Round-trip via GET /modes: the stored row carries both fields.
+    let listed = routes.list_modes().await;
+    let found = listed
+        .iter()
+        .find(|m| m.name == "Muse Tuned")
+        .expect("created mode listed");
+    assert_eq!(found.effort.as_deref(), Some("high"));
+    assert_eq!(found.contributor_mode.as_deref(), Some("on"));
+}
+
+#[test]
+fn legacy_mode_json_without_effort_fields_deserializes_as_none() {
+    // AGENTS.md persisted rule: modes.json rows written before Phase 6 have
+    // no effort/contributorMode keys; serde(default) must read them as None
+    // (flag omitted, CLI default), never fail the load.
+    let mode: Mode = serde_json::from_str(
+        r#"{"id":"m1","name":"Legacy","cli":"muse","context":"","createdAt":"2026-09-15T00:00:00Z"}"#,
+    )
+    .expect("legacy mode row deserializes");
+    assert_eq!(mode.effort, None);
+    assert_eq!(mode.contributor_mode, None);
+}
+
+#[tokio::test]
+async fn muse_create_rejects_invalid_tier_contributor_and_other_cli() {
+    // 6.T2 / R20: invalid tier, invalid contributor value, and either field
+    // on a non-muse CLI are 4xx validation errors — never silent omission.
+    let dir = tempdir().unwrap();
+    let store = StoreHandle::open(dir.path().join("vibe-station.db")).unwrap();
+    let routes =
+        ModeRoutes::new(store, Broadcaster::new(16)).with_modes_file(dir.path().join("modes.json"));
+
+    let mk =
+        |name: &str, cli: CliId, effort: Option<&str>, contributor: Option<&str>| CreateModeBody {
+            name: name.to_string(),
+            cli,
+            context: String::new(),
+            preset_id: None,
+            model: None,
+            effort: effort.map(str::to_string),
+            contributor_mode: contributor.map(str::to_string),
+            icon: None,
+        };
+
+    assert!(
+        routes
+            .create_mode(mk("Bad Tier", CliId::Muse, Some("extreme"), None))
+            .await
+            .is_err(),
+        "invalid tier is a 4xx"
+    );
+    assert!(
+        routes
+            .create_mode(mk("Bad Contributor", CliId::Muse, None, Some("yes")))
+            .await
+            .is_err(),
+        "invalid contributor value is a 4xx"
+    );
+    assert!(
+        routes
+            .create_mode(mk("Claude Effort", CliId::Claude, Some("high"), None))
+            .await
+            .is_err(),
+        "effort on a non-muse CLI is a 4xx"
+    );
+    assert!(
+        routes
+            .create_mode(mk("Claude Contributor", CliId::Claude, None, Some("on")))
+            .await
+            .is_err(),
+        "contributor on a non-muse CLI is a 4xx"
+    );
+}
+
+#[tokio::test]
+async fn muse_mode_cli_change_clears_effort_and_contributor() {
+    // D20 follow-on: UpdateModeBody carries no effort/contributor fields, so
+    // switching a muse mode to another CLI must clear both (like the model)
+    // instead of storing muse tiers on a CLI that ignores them at spawn.
+    let dir = tempdir().unwrap();
+    let store = StoreHandle::open(dir.path().join("vibe-station.db")).unwrap();
+    let routes =
+        ModeRoutes::new(store, Broadcaster::new(16)).with_modes_file(dir.path().join("modes.json"));
+
+    let created = routes
+        .create_mode(CreateModeBody {
+            name: "Muse Tuned".to_string(),
+            cli: CliId::Muse,
+            context: String::new(),
+            preset_id: None,
+            model: None,
+            effort: Some("high".to_string()),
+            contributor_mode: Some("on".to_string()),
+            icon: None,
+        })
+        .await
+        .expect("create muse mode");
+    let updated = routes
+        .update_mode(
+            &created.id,
+            UpdateModeBody {
+                name: None,
+                context: None,
+                cli: Some(CliId::Claude),
+                model: None,
+                icon: None,
+            },
+        )
+        .await
+        .expect("cli change succeeds");
+    assert_eq!(updated.cli, CliId::Claude);
+    assert_eq!(updated.effort, None, "effort cleared on CLI change");
+    assert_eq!(
+        updated.contributor_mode, None,
+        "contributor cleared on CLI change"
+    );
+}
+
+#[tokio::test]
 async fn test_modes_crud_lifecycle_and_events() {
     let dir = tempdir().unwrap();
     let modes_file = dir.path().join("modes.json");
@@ -201,6 +399,8 @@ async fn test_modes_crud_lifecycle_and_events() {
             context: "Plan everything first".to_string(),
             preset_id: None,
             model: Some("claude-3-7-sonnet".to_string()),
+            effort: None,
+            contributor_mode: None,
             icon: None,
         })
         .await
@@ -232,6 +432,8 @@ async fn test_modes_crud_lifecycle_and_events() {
             context: "Some context".to_string(),
             preset_id: None,
             model: None,
+            effort: None,
+            contributor_mode: None,
             icon: None,
         })
         .await;
@@ -517,6 +719,8 @@ async fn test_modes_icon_on_create() {
             context: "c".to_string(),
             preset_id: None,
             model,
+            effort: None,
+            contributor_mode: None,
             icon,
         })
     };
@@ -594,6 +798,8 @@ async fn test_modes_icon_rederive_on_update() {
             context: "c".to_string(),
             preset_id: None,
             model: Some("deepseek-v3".to_string()),
+            effort: None,
+            contributor_mode: None,
             icon: None,
         })
         .await
@@ -696,6 +902,8 @@ async fn test_modes_icon_rejects_unknown_key() {
             context: "c".to_string(),
             preset_id: None,
             model: None,
+            effort: None,
+            contributor_mode: None,
             icon: Some("constructor".to_string()),
         })
         .await
@@ -721,6 +929,8 @@ async fn test_modes_icon_backfill_cached_loader() {
                 context: "c".to_string(),
                 created_at: "t".to_string(),
                 model: None,
+                effort: None,
+                contributor_mode: None,
                 icon: None,
             },
             Mode {
@@ -730,6 +940,8 @@ async fn test_modes_icon_backfill_cached_loader() {
                 context: "c".to_string(),
                 created_at: "t".to_string(),
                 model: Some("deepseek-v3".to_string()),
+                effort: None,
+                contributor_mode: None,
                 icon: None,
             },
         ])
@@ -776,6 +988,8 @@ async fn test_modes_icon_backfill_free_loader() {
                 context: "c".to_string(),
                 created_at: "t".to_string(),
                 model: None,
+                effort: None,
+                contributor_mode: None,
                 icon: None,
             },
             Mode {
@@ -785,6 +999,8 @@ async fn test_modes_icon_backfill_free_loader() {
                 context: "c".to_string(),
                 created_at: "t".to_string(),
                 model: Some("gpt-5".to_string()),
+                effort: None,
+                contributor_mode: None,
                 icon: None,
             },
         ])
@@ -830,6 +1046,8 @@ async fn test_modes_validation_and_limits() {
             context: "valid".to_string(),
             preset_id: None,
             model: None,
+            effort: None,
+            contributor_mode: None,
             icon: None,
         })
         .await;
@@ -846,6 +1064,8 @@ async fn test_modes_validation_and_limits() {
             context: "valid".to_string(),
             preset_id: None,
             model: None,
+            effort: None,
+            contributor_mode: None,
             icon: None,
         })
         .await;
@@ -863,6 +1083,8 @@ async fn test_modes_validation_and_limits() {
             context: "   ".to_string(),
             preset_id: None,
             model: None,
+            effort: None,
+            contributor_mode: None,
             icon: None,
         })
         .await;
@@ -879,6 +1101,8 @@ async fn test_modes_validation_and_limits() {
             context: "c".repeat(MAX_CONTEXT_LEN + 1),
             preset_id: None,
             model: None,
+            effort: None,
+            contributor_mode: None,
             icon: None,
         })
         .await;
@@ -895,6 +1119,8 @@ async fn test_modes_validation_and_limits() {
             context: "valid".to_string(),
             preset_id: None,
             model: Some("m".repeat(101)),
+            effort: None,
+            contributor_mode: None,
             icon: None,
         })
         .await;
@@ -913,6 +1139,8 @@ async fn test_modes_validation_and_limits() {
                 context: format!("Context {i}"),
                 preset_id: None,
                 model: None,
+                effort: None,
+                contributor_mode: None,
                 icon: None,
             })
             .await
@@ -927,6 +1155,8 @@ async fn test_modes_validation_and_limits() {
             context: "Context 21".to_string(),
             preset_id: None,
             model: None,
+            effort: None,
+            contributor_mode: None,
             icon: None,
         })
         .await;
@@ -954,6 +1184,8 @@ async fn test_mode_update_can_clear_context() {
             context: "Some context".to_string(),
             preset_id: None,
             model: None,
+            effort: None,
+            contributor_mode: None,
             icon: None,
         })
         .await
@@ -1264,6 +1496,8 @@ async fn test_backfill_session_mode_icons_stamps_live_modes_only() {
             context: "c".to_string(),
             created_at: "t".to_string(),
             model: None,
+            effort: None,
+            contributor_mode: None,
             icon: Some("claude".to_string()),
         }])
         .unwrap(),
@@ -1402,6 +1636,8 @@ fn create_body(name: &str) -> CreateModeBody {
         context: String::new(),
         preset_id: None,
         model: None,
+        effort: None,
+        contributor_mode: None,
         icon: None,
     }
 }
@@ -1470,6 +1706,8 @@ async fn unreadable_modes_file_is_an_error_and_never_cached() {
             context: String::new(),
             created_at: "2026-09-15T00:00:00Z".into(),
             model: None,
+            effort: None,
+            contributor_mode: None,
             icon: None,
         }])
         .unwrap(),
