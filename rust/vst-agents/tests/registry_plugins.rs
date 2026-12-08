@@ -2217,19 +2217,26 @@ mod muse_plugin {
 
     #[test]
     fn muse_launch_argv_carries_no_task_text() {
-        // R3: the task is a post-launch paste, never argv.
+        // R3: the task is a post-launch paste, never argv. 6.T1: effort +
+        // contributor ride argv exactly when set, and are absent when unset.
         let mut cfg = launch_cfg_worktree();
         cfg.model = Some("muse-ember-1.0".into());
+        cfg.effort = Some("high".into());
+        cfg.contributor_mode = Some("on".into());
         let argv = create_muse_plugin().get_launch_command(&cfg);
         assert_eq!(
             argv,
             vec![
                 "muse".to_string(),
                 "--model".to_string(),
-                "muse-ember-1.0".to_string()
+                "muse-ember-1.0".to_string(),
+                "--reasoning-effort".to_string(),
+                "high".to_string(),
+                "--contributor-mode".to_string(),
+                "on".to_string()
             ]
         );
-        // No model configured: bare `muse`, still nothing else on argv.
+        // No model/effort/contributor configured: bare `muse`, nothing else.
         assert_eq!(
             create_muse_plugin().get_launch_command(&launch_cfg_worktree()),
             vec!["muse".to_string()]

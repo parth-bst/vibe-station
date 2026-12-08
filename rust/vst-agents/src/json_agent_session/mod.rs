@@ -190,6 +190,12 @@ pub struct JsonAgentSessionOptions {
     /// CLI / provider id (from the session's mode).
     pub cli: NormalizedEventProvider,
     pub model: Option<String>,
+    /// Per-mode reasoning-effort tier, boundary-validated at mode creation
+    /// (`None` = flag omitted, CLI default).
+    pub effort: Option<String>,
+    /// Per-mode contributor mode (`on|off`), boundary-validated at mode
+    /// creation (`None` = flag omitted, CLI default).
+    pub contributor_mode: Option<String>,
     pub mode_id: Option<String>,
     pub mode_name: Option<String>,
     /// For lifecycle persistence and project mutations.
@@ -213,6 +219,9 @@ pub(super) struct State {
     // ---- turn execution ----
     /// REQUESTED model (what we spawn with — never drift to observed model).
     pub(super) requested_model: Option<String>,
+    /// REQUESTED effort/contributor (what we spawn with; mode-sourced).
+    pub(super) requested_effort: Option<String>,
+    pub(super) requested_contributor_mode: Option<String>,
     /// OBSERVED/display model (from harness events).
     pub(super) model: Option<String>,
     pub(super) usage: Option<UsageInfo>,
@@ -513,6 +522,8 @@ impl JsonAgentSession {
             mode_id: opts.mode_id,
             mode_name: opts.mode_name,
             requested_model: opts.model,
+            requested_effort: opts.effort,
+            requested_contributor_mode: opts.contributor_mode,
             model,
             usage,
             turn_state: TurnState::Idle,
@@ -1666,6 +1677,8 @@ mod tests {
             daemon_port: 0,
             cli: NormalizedEventProvider::Claude,
             model: None,
+            effort: None,
+            contributor_mode: None,
             mode_id: None,
             mode_name: None,
             store_handle,
