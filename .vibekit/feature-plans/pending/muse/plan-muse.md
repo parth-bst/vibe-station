@@ -64,6 +64,10 @@ RULES — read before writing or implementing:
 | R15 | Rich Chat turn runs over `muse acp` (ACP v1 stdio): assistant text + tool rows stream over the existing chat WebSocket |
 | R16 | tty→json toggle imports new native history lines via `native_history_importer` (muse `session.jsonl` store is readable) |
 | R17 | Rich Chat surfaces provider-reported ACP usage via the existing meter surfaces, fail-soft with no fake meter when absent |
+| R18 | Node creation accepts an optional `effort` tier (8 tiers); set tiers reach `muse` argv on tmux (`--reasoning-effort`) and the `muse acp` spec (`-c reasoning_effort`); unset means the flag is omitted and the CLI default applies — never a daemon default |
+| R19 | Node creation accepts an optional `contributorMode` (`on`/`off`); set values reach `muse` argv on both channels (`--contributor-mode`); unset means the flag is omitted |
+| R20 | Invalid tier, invalid contributor value, or either field on a CLI that does not support it is a 4xx hard error at creation — no silent omission |
+| R21 | Node creation UI offers the effort tier and contributor-mode selectors; wire types are hand-mirrored in the same commit |
 
 - Source: `parth-bst/vibe-station@feat/grok-build:.vibekit/feature-plans/wip/grok/plan-grok.md` R1–R8 are regular harness features; Muse R1–R8 mirror them verbatim (Grok→Muse); R9–R12 are Muse sandbox specifics
 - R13/R14 mirror grok revision-1 R1/R2 (`feat/grok-build:.vibekit/feature-plans/wip/grok/revision-1-plan.md`); rev-1 robustness (partial readings kept, existing surfaces reused, never fake 0) is folded into D13 + Phase 4 verify, not separate requirements
@@ -357,6 +361,24 @@ GET /api/doctor or vst doctor
 - **Rationale:** AGENTS.md prefers importing history for every harness; user-turn markers are proven readable by `capture_chat_id` — assistant/tool payload mapping is proven separately by the 5.1 fixture before 5.4 relies on it
 - **Where:** `rust/vst-agents/src/muse_import.rs` (new, omp `omp_import.rs` precedent), `rust/vst-agents/src/muse.rs`
 
+#### Decision 19: Effort reaches the ACP host via `-c reasoning_effort`, never a daemon default
+
+- **Decision:** tmux launch appends `--reasoning-effort <tier>`; ACP spec appends `-c reasoning_effort="<tier>"` (host-level setting, fixture-proven: unknown keys refuse the run, `reasoning_effort` runs; `session/new` configOptions carry only `mode`/`model`, so no per-session knob exists); unset omits the flag entirely and the CLI default applies — the daemon never substitutes a tier
+- **Rationale:** `-c` is the only ACP-side effort surface; omitting is the documented "configured default" and is not a fallback
+- **Where:** `rust/vst-agents/src/muse.rs` (`get_launch_command`, `muse_acp_spec`)
+
+#### Decision 20: Create-only fields; unsupported CLI or bad value is a 4xx
+
+- **Decision:** `effort`/`contributorMode` are `POST /modes` create fields (no `PUT` surface in this phase); validation at creation: tier ∈ 8, contributor ∈ `on|off`, and either field on a non-muse CLI ⇒ `ModeRouteError::validation` (4xx); stored on `Mode` as `Option` + serde default (AGENTS.md persisted rule)
+- **Rationale:** No silent omission on unsupported CLIs (AGENTS.md: "unknown/unsupported/signed out are distinct visible states"); create-only keeps the surface minimal
+- **Where:** `rust/vst-types/src/rest/{shared,modes}.rs`, `rust/vst-routes/src/modes.rs`
+
+#### Decision 21: `contributorMode` rides argv on both channels (no ACP knob gap)
+
+- **Decision:** `muse acp` accepts `--contributor-mode` natively (fixture-checked help), so both channels take `--contributor-mode <on|off>`; the `on` discount/data-sharing semantics are the vendor's, shown verbatim in the UI
+- **Rationale:** Only effort has an ACP knob gap (D19); contributor mode has none
+- **Where:** `rust/vst-agents/src/muse.rs`, `web-ui` selector copy
+
 ## Review (implementation, separate reviewer subagent)
 
 - VERDICT: CLEAN — all invariants checked against the built code (argv hygiene, no credential/config access, no guessed sentinel, System-only accounts, mirrored wire strings, fail-closed model list, validated chat ids only, NoData-never-0 limits, exhaustive CliId matches); one non-blocking nit (no brand SVG yet, `◈` fallback documented in test)
@@ -440,6 +462,18 @@ GET /api/doctor or vst doctor
 - [ ] **5.T4** Integration — `cargo test -p vst-agents --test registry_plugins` + `modes_and_open` green with `supports_json() == true` (channel-fallback matrix in `modes.rs:183-208` still holds: Tmux default unaffected)
 - [ ] **5.T5** Regression — full `vst-agents` + `vst-types` suites green; `cargo check --workspace --all-targets` clean
 - [ ] **5.T6** Manual — 5.6 E2E boxes checked branch-conditionally (Rich Chat, toggle both ways, reload resumes in-channel; json→tty under `unavailable` starts fresh as the expected result; tray hidden)
+
+### Phase 6 — Effort + contributor-mode selection at node creation (R18–R21, D19–D21)
+
+- [x] **6.1** Wire: `CreateModeBody` gains optional `effort` + `contributorMode`; `Mode` (persisted) gains the same as `Option` + serde default; `web-ui/src/api/types.ts` mirrors (`Mode`, `CreateModeBody`); `modes.rs` validates (tier ∈ 8, contributor ∈ `on|off`, non-muse ⇒ 4xx) and stores
+- [x] **6.2** Plugin plumbing: `LaunchConfig` + `TurnContext` gain `effort` / `contributor_mode` (`Option<String>`, boundary-validated); spawn sites pass them from the stored `Mode`; `muse.rs` emits `--reasoning-effort <tier>` + `--contributor-mode <on|off>` on tmux argv and `-c reasoning_effort="<tier>"` + `--contributor-mode <on|off>` on the ACP spec; unset omits every flag; any other plugin errors (never defaults)
+- [x] **6.3** UI: `NewModeDialog` gains effort tier + contributor-mode selectors (shown for muse); selection sends the fields; wire `createMode` plumbing + tests
+- [x] **6.4** Grep the whole diff for defaulting (`unwrap_or` tiers, `Default` effort, silent `None` on set values) — zero hits (remaining `effort: None` sites audited: deleted-mode fallback, internal fallback modes, `vst-cli` not exposing the flags yet, test scaffolding)
+
+**Verify phase 6:**
+- [x] **6.T1** Unit — `muse_acp_spec` / `get_launch_command` argv asserts exact flag forms for set tiers (+ model/contributor), and flag absence when unset
+- [x] **6.T2** Integration — `POST /modes` with invalid tier / contributor value / effort-on-other-CLI returns 400; valid muse create stores both fields (round-trip via `GET /modes`)
+- [x] **6.T3** Regression — `cargo check --workspace --all-targets` clean; full `vst-agents` + `vst-types` + `vst-routes` suites green (channel-fallback matrix unaffected; existing creates without the fields behave as before) — `vst-routes` `lsp_failure_routes` fails only on missing `rg` on this host (environmental, pre-existing)
 - [ ] **5.T7** Integration — R17: when 5.1 recorded a standard `usage_update`, the existing context meter shows the provider pair after establishment and after a completed turn (measured zero included); when absent, no meter is shown, no fake 0 is published, and Chat remains usable
 
 ## Files & Phase Impact
@@ -482,5 +516,13 @@ GET /api/doctor or vst doctor
 | `rust/vst-agents/tests/fixtures/muse/` | **New** | 5.4 | Importer fixture (`session.jsonl` with user-turn markers) |
 | `docs/RICH-CHAT-ACP.md` | **Modified** | 5.3 | Muse row: D16 verdict (`identical` vs `unavailable`), resume path |
 | `docs/PLUGINS.md` | **Modified** | 5.3 | Muse row: Rich Chat via `muse acp` |
+| `rust/vst-types/src/rest/{shared,modes}.rs` | **Modified** | 6.1 | Contract: `Mode` + `CreateModeBody` gain optional `effort` / `contributorMode` (serde default) |
+| `rust/vst-routes/src/modes.rs` | **Modified** | 6.1 | Contract: create-time validation (tier ∈ 8, contributor ∈ on/off, non-muse ⇒ 400); stores both fields |
+| `rust/vst-agents/src/plugin.rs` | **Modified** | 6.2 | Contract: `LaunchConfig` + `TurnContext` gain `effort` / `contributor_mode` |
+| `rust/vst-agents/src/muse.rs` | **Modified** | 6.2 | Contract: argv + ACP spec emit effort/contributor flags only when set |
+| `rust/vst-routes/src/sessions.rs` + `account_sessions/launch_env.rs` | **Modified** | 6.2 | Contract: spawn sites pass stored `Mode` fields into `LaunchConfig` |
+| `rust/vst-agents/src/json_agent_session/drain.rs` | **Modified** | 6.2 | Contract: `TurnContext` built from the stored `Mode` fields |
+| `web-ui/src/api/types.ts` | **Modified** | 6.1 | Contract: `Mode` + `CreateModeBody` mirror new fields |
+| `web-ui/src/components/dialogs/NewModeDialog.tsx` | **Modified** | 6.3 | Contract: effort + contributor-mode selectors for muse nodes |
 
 

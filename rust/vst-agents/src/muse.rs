@@ -223,11 +223,36 @@ pub(crate) fn parse_muse_list_models(stdout: &str) -> Vec<String> {
 /// `MUSE_NO_AUTO_UPDATE=1`: it keeps update notices off the JSON-RPC stdout
 /// (fixture hygiene); the subscription file is opened by the `muse`
 /// launcher itself — no credential/API-key var is ever injected (D2).
+///
+/// Effort has no ACP flag: it rides `-c reasoning_effort="<tier>"` (host-level
+/// setting; fixture-proven — unknown keys refuse the run, this key runs).
+/// Contributor mode rides `--contributor-mode` natively on this command too
+/// (D19/D21). Unset emits neither flag — the CLI default applies.
 pub fn muse_acp_spec(cwd: &Path, model: Option<&str>) -> AcpLaunchSpec {
+    muse_acp_spec_full(cwd, model, None, None)
+}
+
+/// Full ACP spec: `muse_acp_spec` plus the node-creation effort/contributor
+/// fields (D19/D21). Flags are emitted only when the field is set — never
+/// defaulted.
+pub fn muse_acp_spec_full(
+    cwd: &Path,
+    model: Option<&str>,
+    effort: Option<&str>,
+    contributor_mode: Option<&str>,
+) -> AcpLaunchSpec {
     let mut args = vec!["acp".to_string()];
     if let Some(model) = model.filter(|m| !m.is_empty()) {
         args.push("--model".to_string());
         args.push(model.to_string());
+    }
+    if let Some(tier) = effort.filter(|t| !t.is_empty()) {
+        args.push("-c".to_string());
+        args.push(format!("reasoning_effort=\"{tier}\""));
+    }
+    if let Some(mode) = contributor_mode.filter(|m| !m.is_empty()) {
+        args.push("--contributor-mode".to_string());
+        args.push(mode.to_string());
     }
     AcpLaunchSpec {
         command: "muse".to_string(),
@@ -273,16 +298,24 @@ impl AgentPlugin for MusePlugin {
     }
 
     /// Bare `muse` runs the interactive TUI; `--model` is a root option so it
-    /// applies to the TUI too. Only `--model` is passed: approval/sandbox
-    /// flags (`--yolo`, `--disable-approval`, …) must never be defaulted, and
-    /// `LaunchConfig` carries no reasoning-effort source — effort, like the
-    /// model, travels via argv only when the caller provides it, never via
-    /// `thread_local!` staging (Decision 8).
+    /// applies to the TUI too. `--model` / `--reasoning-effort` /
+    /// `--contributor-mode` ride argv only when the node set them (never via
+    /// `thread_local!` staging, Decision 8): approval/sandbox flags
+    /// (`--yolo`, `--disable-approval`, …) must never be defaulted. Unset
+    /// omits every flag — the CLI default applies.
     fn get_launch_command(&self, cfg: &LaunchConfig) -> Vec<String> {
         let mut argv = vec!["muse".to_string()];
         if let Some(model) = cfg.model.as_deref().filter(|m| !m.is_empty()) {
             argv.push("--model".to_string());
             argv.push(model.to_string());
+        }
+        if let Some(tier) = cfg.effort.as_deref().filter(|t| !t.is_empty()) {
+            argv.push("--reasoning-effort".to_string());
+            argv.push(tier.to_string());
+        }
+        if let Some(mode) = cfg.contributor_mode.as_deref().filter(|m| !m.is_empty()) {
+            argv.push("--contributor-mode".to_string());
+            argv.push(mode.to_string());
         }
         argv
     }
@@ -472,7 +505,14 @@ impl AgentPlugin for MusePlugin {
         let (tx, rx) = mpsc::unbounded_channel();
         let params = RunTurnAcpParams {
             provider: NormalizedEventProvider::Muse,
-            build_spec: Box::new(|ctx| muse_acp_spec(&ctx.cwd, ctx.model.as_deref())),
+            build_spec: Box::new(|ctx| {
+                muse_acp_spec_full(
+                    &ctx.cwd,
+                    ctx.model.as_deref(),
+                    ctx.effort.as_deref(),
+                    ctx.contributor_mode.as_deref(),
+                )
+            }),
             enrich: None,
             // `identical`: the ACP session id is muse's resume id (D16).
             first_turn_session_init: Some(Arc::new(|ctx, acp_id| {
@@ -597,6 +637,57 @@ mod tests {
 
         let empty = muse_acp_spec(Path::new("/w"), Some(""));
         assert_eq!(empty.args, vec!["acp".to_string()]);
+    }
+
+    #[test]
+    fn muse_acp_spec_full_emits_exact_effort_contributor_flags() {
+        // 6.T1: set fields produce exact argv; unset omits every flag (D19/D21).
+        let full = muse_acp_spec_full(
+            Path::new("/w"),
+            Some("muse-ember-1.0"),
+            Some("high"),
+            Some("on"),
+        );
+        assert_eq!(full.command, "muse");
+        assert_eq!(
+            full.args,
+            vec![
+                "acp".to_string(),
+                "--model".to_string(),
+                "muse-ember-1.0".to_string(),
+                "-c".to_string(),
+                "reasoning_effort=\"high\"".to_string(),
+                "--contributor-mode".to_string(),
+                "on".to_string()
+            ]
+        );
+        // Effort alone (no contributor).
+        let eff = muse_acp_spec_full(Path::new("/w"), None, Some("ultra"), None);
+        assert_eq!(
+            eff.args,
+            vec![
+                "acp".to_string(),
+                "-c".to_string(),
+                "reasoning_effort=\"ultra\"".to_string()
+            ]
+        );
+        // Contributor alone.
+        let con = muse_acp_spec_full(Path::new("/w"), None, None, Some("off"));
+        assert_eq!(
+            con.args,
+            vec![
+                "acp".to_string(),
+                "--contributor-mode".to_string(),
+                "off".to_string()
+            ]
+        );
+        // Unset: bare acp only — never a daemon default.
+        let unset = muse_acp_spec_full(Path::new("/w"), None, None, None);
+        assert_eq!(unset.args, vec!["acp".to_string()]);
+        assert_eq!(
+            unset.env,
+            std::collections::HashMap::from([("MUSE_NO_AUTO_UPDATE".to_string(), "1".to_string())])
+        );
     }
 
     #[test]
