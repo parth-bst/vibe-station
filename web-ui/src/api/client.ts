@@ -1335,11 +1335,11 @@ export function createClientApi() {
       return parseJson<SupportedCli[]>(res);
     },
 
-    async listCliModels(cli: CliId): Promise<{ models: string[]; error?: string }> {
+    async listCliModels(cli: CliId): Promise<import("./types").CliModelsResponse> {
       const root = baseUrl();
       const q = new URLSearchParams({ cli });
       const res = await apiFetch(`${root}/cli-models?${q}`);
-      return parseJson<{ models: string[]; error?: string }>(res);
+      return parseJson<import("./types").CliModelsResponse>(res);
     },
 
     async createMode(body: CreateModeBody): Promise<Mode> {

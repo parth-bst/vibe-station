@@ -470,8 +470,7 @@ impl AgentPlugin for OpencodePlugin {
         Box::pin(async move {
             let fail = |msg: String| ListModelsResult {
                 models: vec![],
-                error: Some(msg),
-            };
+                error: Some(msg), ..Default::default() };
             let deadline = std::time::Instant::now() + LIST_MODELS_BUDGET;
             let mut previous: Option<Vec<String>> = None;
             let mut best: Vec<String> = Vec::new();
@@ -518,8 +517,7 @@ impl AgentPlugin for OpencodePlugin {
                     if previous.as_ref() == Some(&models) {
                         return ListModelsResult {
                             models,
-                            error: None,
-                        };
+                            error: None, ..Default::default() };
                     }
                     if models.len() > best.len() {
                         best = models.clone();
@@ -542,8 +540,7 @@ impl AgentPlugin for OpencodePlugin {
                 // the most complete one.
                 ListModelsResult {
                     models: best,
-                    error: None,
-                }
+                    error: None, ..Default::default() }
             }
         })
     }

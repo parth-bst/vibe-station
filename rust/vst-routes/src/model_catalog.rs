@@ -4,16 +4,6 @@
 //! `SessionRoutes` (`PATCH /sessions/:id/model`) so a single probe of the CLI's
 //! live model list serves them all. There is no static fallback: a failed
 //! probe is returned as an error.
-//!
-//! Callers for the same CLI are serialized on a per-CLI slot, so N concurrent
-//! callers share one probe's outcome — success (cached for [`MODELS_TTL`]) or
-//! failure (cached only for the very short [`ERROR_TTL`]: enough that a burst of
-//! callers queued behind a failing probe share its error instead of each
-//! running their own slow probe, but a user-triggered retry after fixing e.g.
-//! the login runs a fresh probe).
-//!
-//! The probe itself runs in a spawned task that owns the slot, so it completes
-//! and records its outcome even if the caller that started it is dropped.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,15 +11,23 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::Mutex;
 use vst_agents::plugin::AgentPlugin;
-use vst_types::rest::modes::CliModels;
+use vst_types::rest::modes::{CliModels, ModelFamily, ModelTarget};
 use vst_types::CliId;
 
 pub const MODELS_TTL: Duration = Duration::from_secs(10 * 60);
 pub const ERROR_TTL: Duration = Duration::from_secs(3);
 
+#[derive(Default, Clone)]
+struct CatalogSnapshot {
+    models: Vec<String>,
+    accepts_custom_model_id: Option<bool>,
+    model_targets: Option<Vec<ModelTarget>>,
+    model_families: Option<Vec<ModelFamily>>,
+}
+
 #[derive(Default)]
 struct Slot {
-    models: Option<(Vec<String>, Instant)>,
+    snapshot: Option<(CatalogSnapshot, Instant)>,
     error: Option<(String, Instant)>,
 }
 
@@ -39,14 +37,18 @@ pub struct ModelCatalog {
 }
 
 impl ModelCatalog {
-    /// Test seam: a catalog whose entry for `cli` is already populated with
-    /// `models`, so no probe runs (and no real CLI is needed).
     pub fn seeded(cli: CliId, models: Vec<String>) -> Self {
         let mut map = HashMap::new();
         map.insert(
             cli,
             Arc::new(Mutex::new(Slot {
-                models: Some((models, Instant::now())),
+                snapshot: Some((
+                    CatalogSnapshot {
+                        models,
+                        ..Default::default()
+                    },
+                    Instant::now(),
+                )),
                 error: None,
             })),
         );
@@ -60,16 +62,11 @@ impl ModelCatalog {
             let mut slots = self.slots.lock().await;
             slots.entry(cli).or_default().clone()
         };
-        // Held (owned) by the spawned probe task below, so later callers wait
-        // for it and then read its outcome.
         let mut slot = slot.lock_owned().await;
 
-        if let Some((models, at)) = &slot.models {
+        if let Some((snap, at)) = &slot.snapshot {
             if at.elapsed() < MODELS_TTL {
-                return CliModels {
-                    models: models.clone(),
-                    error: None,
-                };
+                return snap.to_cli_models(None);
             }
         }
         if let Some((err, at)) = &slot.error {
@@ -77,40 +74,65 @@ impl ModelCatalog {
                 return CliModels {
                     models: Vec::new(),
                     error: Some(err.clone()),
+                    accepts_custom_model_id: plugin.accepts_custom_model_id().then_some(true),
+                    model_targets: None,
+                    model_families: None,
                 };
             }
         }
 
         let probe = plugin.list_models();
+        let accepts_custom = plugin.accepts_custom_model_id().then_some(true);
         let task = tokio::spawn(async move {
             let mut result = probe.await;
-            // An empty list is never a valid success: surface it as an error
-            // (and don't cache it for the full TTL).
             if result.error.is_none() && result.models.is_empty() {
                 result.error = Some("The CLI reported no models. Try again.".to_string());
             }
             match result.error {
                 Some(err) => {
-                    slot.models = None;
+                    slot.snapshot = None;
                     slot.error = Some((err.clone(), Instant::now()));
                     CliModels {
                         models: result.models,
                         error: Some(err),
+                        accepts_custom_model_id: result
+                            .accepts_custom_model_id
+                            .or(accepts_custom),
+                        model_targets: result.model_targets,
+                        model_families: result.model_families,
                     }
                 }
                 None => {
                     slot.error = None;
-                    slot.models = Some((result.models.clone(), Instant::now()));
-                    CliModels {
-                        models: result.models,
-                        error: None,
-                    }
+                    let snap = CatalogSnapshot {
+                        models: result.models.clone(),
+                        accepts_custom_model_id: result.accepts_custom_model_id,
+                        model_targets: result.model_targets.clone(),
+                        model_families: result.model_families.clone(),
+                    };
+                    slot.snapshot = Some((snap.clone(), Instant::now()));
+                    snap.to_cli_models(None)
                 }
             }
         });
         task.await.unwrap_or_else(|e| CliModels {
             models: Vec::new(),
             error: Some(format!("model list probe failed: {e}")),
+            accepts_custom_model_id: accepts_custom,
+            model_targets: None,
+            model_families: None,
         })
+    }
+}
+
+impl CatalogSnapshot {
+    fn to_cli_models(&self, error: Option<String>) -> CliModels {
+        CliModels {
+            models: self.models.clone(),
+            error,
+            accepts_custom_model_id: self.accepts_custom_model_id,
+            model_targets: self.model_targets.clone(),
+            model_families: self.model_families.clone(),
+        }
     }
 }

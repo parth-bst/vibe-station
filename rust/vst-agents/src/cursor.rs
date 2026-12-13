@@ -430,6 +430,51 @@ impl AgentPlugin for CursorPlugin {
         Box::pin(async move { crate::cursor_models::list_models().await })
     }
 
+    fn accept_unlisted_model(&self) -> bool {
+        true
+    }
+
+    fn accepts_custom_model_id(&self) -> bool {
+        true
+    }
+
+    fn acp_base_model_id(&self, full_model: &str) -> String {
+        crate::cursor_models::decompose_for_acp(full_model).0
+    }
+
+    fn acp_post_model_config_options(&self, full_model: &str) -> Vec<(String, String)> {
+        crate::cursor_models::decompose_for_acp(full_model).1
+    }
+
+    fn acp_model_applies_in_place(&self) -> bool {
+        true
+    }
+
+    fn acp_meta(&self, model: &str) -> Option<serde_json::Value> {
+        let base = self.acp_base_model_id(model);
+        if base.is_empty() {
+            return Some(serde_json::json!({
+                "clientCapabilities": { "_meta": { "parameterizedModelPicker": true } }
+            }));
+        }
+        Some(serde_json::json!({
+            "clientCapabilities": { "_meta": { "parameterizedModelPicker": true } },
+            "cursor": { "options": { "model": base } }
+        }))
+    }
+
+    fn acp_initial_config_option(&self, model: &str) -> Option<(String, String)> {
+        let base = self.acp_base_model_id(model);
+        if base.is_empty() {
+            return None;
+        }
+        Some(("model".to_string(), base))
+    }
+
+    fn acp_model_refusal_is_final(&self) -> bool {
+        true
+    }
+
     fn provide_chat_id(&self, _args: CaptureArgs<'_>) -> AsyncResult<Option<String>> {
         // cursor's TS `provideChatId` runs `cursor-agent create-chat`; per the
         // "no live process" rule it is not spawned here (no 04a test covers it).

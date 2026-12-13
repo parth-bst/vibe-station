@@ -200,7 +200,11 @@ mod claude_plugin {
         );
 
         // Non-claude plugins return None
-        assert_eq!(create_cursor_plugin().acp_meta("auto"), None);
+        let meta = create_cursor_plugin().acp_meta("composer-2.5");
+        assert!(meta.is_some());
+        assert!(meta.unwrap()["clientCapabilities"]["_meta"]["parameterizedModelPicker"]
+            .as_bool()
+            .unwrap_or(false));
         assert_eq!(create_opencode_plugin().acp_meta("big-pickle"), None);
         assert_eq!(create_agy_plugin().acp_meta("Gemini 3.1 Pro (High)"), None);
     }

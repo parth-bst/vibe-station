@@ -380,8 +380,7 @@ impl AgentPlugin for MusePlugin {
                 .output();
             let fail = |msg: String| ListModelsResult {
                 models: vec![],
-                error: Some(msg),
-            };
+                error: Some(msg), ..Default::default() };
             match tokio::time::timeout(std::time::Duration::from_secs(20), run).await {
                 Err(_) => fail("`muse exec --list-models` timed out after 20s.".to_string()),
                 Ok(Err(e)) => fail(format!(
@@ -396,7 +395,7 @@ impl AgentPlugin for MusePlugin {
                     if models.is_empty() {
                         fail("`muse exec --list-models` returned no models. Check that muse is installed and you are logged in (`muse login`).".to_string())
                     } else {
-                        ListModelsResult { models, error: None }
+                        ListModelsResult { models, error: None, ..Default::default() }
                     }
                 }
             }

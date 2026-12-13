@@ -74,6 +74,10 @@ pub mod context;
 pub mod cursor;
 pub mod cursor_accounts;
 mod cursor_models;
+mod model_adapter;
+
+pub use cursor_models::{build_model_families, parse_cursor_models_output, probe_models, ProbeError};
+pub use model_adapter::{resolve_selection, ModelSelectionError};
 pub mod file_effects;
 pub mod home;
 pub mod json_agent_chat;

@@ -355,7 +355,7 @@ export function Composer({
               {...(modeName ? { title: modeName } : {})}
               {...(modeIconKey ? { modeIconKey } : {})}
               {...(actions ? { actions } : {})}
-              hideModels={cli === "cursor"}
+              hideModels={false}
             />
           ) : model ? (
             <span className="chat-composer__model-chip" title={model}>

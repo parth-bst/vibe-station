@@ -192,7 +192,10 @@ impl JsonAgentSession {
             // and silently pick another model — see `AgentPlugin::
             // acp_initial_config_option` and `model_race`. A plugin returning
             // `None` here is never checked or retried.
-            let model_option = self.0.plugin.acp_initial_config_option(&active_model);
+            let base_model = self.0.plugin.acp_base_model_id(&active_model);
+            let model_option = self.0.plugin.acp_initial_config_option(&base_model);
+            let mut extra_options = self.0.plugin.acp_session_config_options();
+            extra_options.extend(self.0.plugin.acp_post_model_config_options(&active_model));
             let wanted = model_option.as_ref().map(|(_, v)| v.clone());
             let budget = select_budget(last_unrecovered.as_deref(), wanted.as_deref());
 
@@ -208,7 +211,7 @@ impl JsonAgentSession {
                 alt_prior_session_id: alt_prior_id.as_deref(),
                 acp_meta,
                 model_option,
-                extra_options: self.0.plugin.acp_session_config_options(),
+                extra_options,
                 refusal_is_final: self.0.plugin.acp_model_refusal_is_final(),
                 on_first_retry: Some(&notify_retry),
             };

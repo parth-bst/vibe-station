@@ -295,8 +295,7 @@ impl AgentPlugin for AgyPlugin {
                     let models = parse_agy_models_output(&stdout);
                     ListModelsResult {
                         models,
-                        error: None,
-                    }
+                        error: None, ..Default::default() }
                 }
                 Ok(Ok(output)) => {
                     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -310,8 +309,7 @@ impl AgentPlugin for AgyPlugin {
                         error: Some(
                             "Failed to fetch models from CLI. Check that the CLI is installed and authenticated."
                                 .to_string(),
-                        ),
-                    }
+                        ), ..Default::default() }
                 }
                 Ok(Err(err)) => {
                     eprintln!("[cli-models] agy fetch failed to spawn: {err}");
@@ -320,8 +318,7 @@ impl AgentPlugin for AgyPlugin {
                         error: Some(
                             "Failed to fetch models from CLI. Check that the CLI is installed and authenticated."
                                 .to_string(),
-                        ),
-                    }
+                        ), ..Default::default() }
                 }
                 Err(_timeout) => {
                     eprintln!("[cli-models] agy fetch timed out after 15s");
@@ -330,8 +327,7 @@ impl AgentPlugin for AgyPlugin {
                         error: Some(
                             "Failed to fetch models from CLI. Check that the CLI is installed and authenticated."
                                 .to_string(),
-                        ),
-                    }
+                        ), ..Default::default() }
                 }
             }
         })

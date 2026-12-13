@@ -255,8 +255,7 @@ impl AgentPlugin for PiPlugin {
                 .output();
             let fail = |msg: String| ListModelsResult {
                 models: vec![],
-                error: Some(msg),
-            };
+                error: Some(msg), ..Default::default() };
             match tokio::time::timeout(std::time::Duration::from_secs(20), run).await {
                 Err(_) => fail("`pi --list-models` timed out after 20s.".to_string()),
                 Ok(Err(e)) => fail(format!(
@@ -271,7 +270,7 @@ impl AgentPlugin for PiPlugin {
                     if models.is_empty() {
                         fail("`pi --list-models` returned no models. Configure a provider in pi (API key or login).".to_string())
                     } else {
-                        ListModelsResult { models, error: None }
+                        ListModelsResult { models, error: None, ..Default::default() }
                     }
                 }
             }

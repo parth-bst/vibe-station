@@ -91,7 +91,7 @@ export function EditModeDialog({ mode, open, onClose, api }: EditModeDialogProps
         name: trimmed,
         cli,
         context,
-        model: model && model.length > 0 ? model : undefined,
+        model: model && model.length > 0 ? model : "",
       });
       onClose();
     } catch (e) {

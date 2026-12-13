@@ -871,6 +871,7 @@ pub struct SessionMeta {
     /// Scheduled sends that failed to deliver (retry / dismiss in the UI).
     pub scheduled_failed: Option<Vec<ScheduledFailedMeta>>,
     /// Live connection model selection (Cursor pilot); absent for other CLIs.
+    #[serde(default)]
     pub model_selection: Option<SessionModelSelection>,
 }
 

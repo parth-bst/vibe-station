@@ -391,8 +391,7 @@ impl AgentPlugin for OmpPlugin {
                 .output();
             let fail = |msg: String| ListModelsResult {
                 models: vec![],
-                error: Some(msg),
-            };
+                error: Some(msg), ..Default::default() };
             match tokio::time::timeout(std::time::Duration::from_secs(20), run).await {
                 Err(_) => fail("`omp models --json` timed out after 20s.".to_string()),
                 Ok(Err(e)) => fail(format!(
@@ -409,8 +408,7 @@ impl AgentPlugin for OmpPlugin {
                     } else {
                         ListModelsResult {
                             models,
-                            error: None,
-                        }
+                            error: None, ..Default::default() }
                     }
                 }
             }

@@ -2115,7 +2115,11 @@ export function createMockApi(seed: MockSeed = {}) {
         return { models: ["default", "opus", "sonnet", "haiku", "claude-opus-5", "claude-sonnet-5"] };
       }
       if (cli === "cursor") {
-        return { models: ["auto", "composer-2-fast", "gpt-5.3-codex"] };
+        return {
+          models: ["auto", "composer-2.5", "gpt-5.3-codex"],
+          acceptsCustomModelId: true,
+          modelTargets: ["terminal", "richChat"],
+        };
       }
       if (cli === "agy") {
         return {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ApiInstance } from "@/api";
-import type { CliId } from "@/api/types";
+import type { CliId, CliModelsResponse } from "@/api/types";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 
@@ -13,6 +13,8 @@ export interface ModelPickerProps {
 
 export function ModelPicker({ api, cli, value, onChange }: ModelPickerProps) {
   const [models, setModels] = useState<string[]>([]);
+  const [acceptsCustom, setAcceptsCustom] = useState(false);
+  const [customMode, setCustomMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
@@ -28,14 +30,16 @@ export function ModelPicker({ api, cli, value, onChange }: ModelPickerProps) {
     setFetchError(null);
     let cancelled = false;
     setLoading(true);
-    void api.listCliModels(cli).then((r) => {
+    void api.listCliModels(cli).then((r: CliModelsResponse) => {
       if (cancelled) return;
       setLoading(false);
       if (r.error) {
         setFetchError(r.error);
         setModels([]);
+        setAcceptsCustom(r.acceptsCustomModelId === true);
       } else {
         setModels(r.models);
+        setAcceptsCustom(r.acceptsCustomModelId === true);
       }
     }).catch((e: unknown) => {
       if (cancelled) return;
@@ -88,6 +92,24 @@ export function ModelPicker({ api, cli, value, onChange }: ModelPickerProps) {
     );
   }
 
+  if (customMode || (acceptsCustom && value && !models.includes(value) && value.length > 0)) {
+    return (
+      <div>
+        <Input
+          aria-label="Custom model id"
+          value={value ?? ""}
+          onChange={(e) => persistAndNotify(e.target.value)}
+          placeholder="Full model id"
+        />
+        {acceptsCustom ? (
+          <button type="button" style={{ marginTop: "var(--space-2)", fontSize: "13px" }} onClick={() => setCustomMode(false)}>
+            Back to list
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
   const selectValue = value ?? "";
   // If the saved value isn't in the fetched list, include it as an option so
   // the select doesn't silently fall back to "(default)" while state still
@@ -99,7 +121,13 @@ export function ModelPicker({ api, cli, value, onChange }: ModelPickerProps) {
       disabled={loading}
       aria-label="Model"
       value={selectValue}
-      onChange={(e) => persistAndNotify(e.target.value)}
+      onChange={(e) => {
+        if (e.target.value === "__custom__") {
+          setCustomMode(true);
+          return;
+        }
+        persistAndNotify(e.target.value);
+      }}
     >
       <option value="">(default)</option>
       {!valueInList && (
@@ -109,6 +137,9 @@ export function ModelPicker({ api, cli, value, onChange }: ModelPickerProps) {
       {models.filter((m) => m !== "default").map((m) => (
         <option key={m} value={m}>{m}</option>
       ))}
+      {acceptsCustom ? (
+        <option value="__custom__">Custom…</option>
+      ) : null}
     </Select>
   );
 }

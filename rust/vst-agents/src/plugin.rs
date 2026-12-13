@@ -30,7 +30,7 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use vst_types::{
-    rest::modes::AccountSwitchSupport, AccountHandover, AccountIdentity, AccountLinkMeta, Channel,
+    rest::modes::{AccountSwitchSupport, ModelFamily, ModelTarget}, AccountHandover, AccountIdentity, AccountLinkMeta, Channel,
     HandoverArgs, LimitSignal, LimitsResult, NormalizedEvent, PaneSnapshot, ProjectRecord,
     ResolvedAccount, SessionRecord, SharedEntries, TerminalDeliveryCaps, TerminalReadiness,
     WorktreeRecord,
@@ -130,6 +130,9 @@ pub struct ComposePromptResult {
 pub struct ListModelsResult {
     pub models: Vec<String>,
     pub error: Option<String>,
+    pub accepts_custom_model_id: Option<bool>,
+    pub model_targets: Option<Vec<ModelTarget>>,
+    pub model_families: Option<Vec<ModelFamily>>,
 }
 
 /// One entry in a CLI's starter mode bundle. `model_name` is a name to look
@@ -698,6 +701,31 @@ pub trait AgentPlugin: Send + Sync {
     /// — or a failure to fetch it — is a hard error. Default `false`: the
     /// list is best-effort and callers validate softly.
     fn model_list_is_authoritative(&self) -> bool {
+        false
+    }
+
+    /// When true, PATCH model and mode edits accept ids outside the live catalog.
+    fn accept_unlisted_model(&self) -> bool {
+        false
+    }
+
+    /// Whether node configuration may offer Custom… for a manual full id.
+    fn accepts_custom_model_id(&self) -> bool {
+        false
+    }
+
+    /// Extra `session/set_config_option` pairs applied after the base model is set.
+    fn acp_post_model_config_options(&self, _full_model: &str) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
+    /// Map a full selection id to the ACP `model` config value (base id).
+    fn acp_base_model_id(&self, full_model: &str) -> String {
+        full_model.to_string()
+    }
+
+    /// When true, a successful in-session model change does not require disposing the connection.
+    fn acp_model_applies_in_place(&self) -> bool {
         false
     }
 

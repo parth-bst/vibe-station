@@ -460,8 +460,7 @@ impl AgentPlugin for ClaudePlugin {
                     models: Vec::new(),
                     error: Some(format!(
                         "Couldn't fetch the model list from Claude: {e}.{hint}"
-                    )),
-                }
+                    )), ..Default::default() }
             };
             // A stable, daemon-owned cwd for the probe session: the adapter
             // loads `.claude/settings.json` (hooks) from `session/new`'s cwd,
@@ -492,8 +491,7 @@ impl AgentPlugin for ClaudePlugin {
                 Ok(Ok(o)) if o.models.is_empty() => fail("Claude advertised no models".to_string()),
                 Ok(Ok(o)) => ListModelsResult {
                     models: o.models,
-                    error: None,
-                },
+                    error: None, ..Default::default() },
             }
         })
     }

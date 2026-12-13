@@ -1,0 +1,12 @@
+feature: cursor-models
+worktree: /home/parth/Desktop/code/vibe-station
+master: {prd: complete, plan: complete}
+current_subfeature: root
+subfeatures:
+  - id: root
+    origin: planned
+    mode: implementing
+    last_completed: null
+    awaiting_phase: implement
+    awaiting_artifact: .vibekit/feature-plans/wip/cursor-models/plan-cursor-vst.md
+    phase_chain: [prd, plan, turn-implement, review]

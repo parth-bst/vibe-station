@@ -193,6 +193,7 @@ fn session_meta_roundtrips_notice_slot_shape() {
         scheduled_sends: None,
         scheduled_turn_ids: None,
         scheduled_failed: None,
+        model_selection: None,
     };
     meta.notice_slot = Some(vst_types::NoticeSlot {
         children: BTreeMap::from([("c1".into(), "Child One".into())]),
@@ -227,6 +228,7 @@ fn session_meta_omits_active_turn_id_when_none() {
         scheduled_sends: None,
         scheduled_turn_ids: None,
         scheduled_failed: None,
+        model_selection: None,
     };
     let json = serde_json::to_string(&meta).unwrap();
     assert!(!json.contains("activeTurnId"));

@@ -355,8 +355,7 @@ impl AgentPlugin for CodexPlugin {
                         models: vec![],
                         error: Some(
                             "`codex debug models --bundled` timed out after 20s.".to_string(),
-                        ),
-                    }
+                        ), ..Default::default() }
                 }
             };
             match result {
@@ -370,13 +369,11 @@ impl AgentPlugin for CodexPlugin {
                                 "`codex debug models --bundled` returned no parseable models. \
                                  Check that codex is installed and up to date."
                                     .to_string(),
-                            ),
-                        }
+                            ), ..Default::default() }
                     } else {
                         ListModelsResult {
                             models,
-                            error: None,
-                        }
+                            error: None, ..Default::default() }
                     }
                 }
                 Ok(out) => {
@@ -387,16 +384,14 @@ impl AgentPlugin for CodexPlugin {
                             "`codex debug models --bundled` failed ({}). \
                              Check that codex is installed.",
                             stderr.trim()
-                        )),
-                    }
+                        )), ..Default::default() }
                 }
                 Err(e) => ListModelsResult {
                     models: vec![],
                     error: Some(format!(
                         "Couldn't run `codex debug models --bundled`: {e}. \
                          Check that codex is installed."
-                    )),
-                },
+                    )), ..Default::default() },
             }
         })
     }

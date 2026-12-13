@@ -909,6 +909,22 @@ export interface SessionMeta {
   /** Scheduled sends the daemon failed to deliver. Same semantics as `scheduledSends`:
    *  a present array (even empty) is authoritative; null/absent means "not carried". */
   scheduledFailed?: ScheduledFailedMessage[];
+  /** Cursor structured model apply state on live Rich Chat connections. */
+  modelSelection?: SessionModelSelection;
+}
+
+export interface SessionModelSelection {
+  status: string;
+  availableIds: string[];
+  requestedId?: string;
+  effective?: {
+    id?: string;
+    modelId: string;
+    effort?: string;
+    fast?: boolean;
+  };
+  modelFamilies?: ModelFamily[];
+  message?: string;
 }
 
 /** A scheduled send waiting for its time. */
@@ -1134,6 +1150,34 @@ export interface DetectAndBundleResult {
   modelsErrors?: Record<string, string>;
   /** Fix-it hints for recognised `modelsErrors` (e.g. ENOEXEC); omitted when none. */
   modelsErrorHints?: Record<string, DoctorHintDto>;
+}
+
+export type ModelTarget = "terminal" | "richChat";
+
+export interface ModelSettings {
+  effort?: string;
+  fast?: boolean;
+}
+
+export interface ModelVariant {
+  id: string;
+  settings: ModelSettings;
+  targets: ModelTarget[];
+}
+
+export interface ModelFamily {
+  id: string;
+  label: string;
+  defaultId?: string;
+  variants: ModelVariant[];
+}
+
+export interface CliModelsResponse {
+  models: string[];
+  error?: string;
+  acceptsCustomModelId?: boolean;
+  modelTargets?: ModelTarget[];
+  modelFamilies?: ModelFamily[];
 }
 
 export interface Mode {

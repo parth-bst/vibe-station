@@ -89,6 +89,7 @@ fn live_meta() -> SessionMeta {
         scheduled_sends: None,
         scheduled_turn_ids: None,
         scheduled_failed: None,
+        model_selection: None,
     }
 }
 

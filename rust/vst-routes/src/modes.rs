@@ -1104,6 +1104,7 @@ mod tests {
                 ListModelsResult {
                     models: vec![],
                     error: Some("offline".into()),
+                    ..Default::default()
                 }
             })
         }
@@ -1121,6 +1122,7 @@ mod tests {
                 ListModelsResult {
                     models: vec!["sonnet".into()],
                     error: None,
+                    ..Default::default()
                 }
             })
         }
