@@ -243,6 +243,59 @@ impl JsonAgentSession {
         }
         self.emit_meta();
 
+        if self.0.plugin.requires_turn_model_gate() {
+            let (generation, skip_verify) = {
+                let s = self.0.state.lock().unwrap();
+                (
+                    s.model_generation,
+                    s.verified_model_generation == s.model_generation,
+                )
+            };
+            if !skip_verify {
+                let wanted = self.desired_full_model_id();
+                let Some(spec) = self.0.plugin.acp_turn_launch_spec(&self.0.cwd) else {
+                    self.fail_turn_for_model_preflight(
+                        turn,
+                        "ACP launch spec missing for model gate".into(),
+                        cancel,
+                    )
+                    .await;
+                    return;
+                };
+                match self.get_or_create_connection(spec, None).await {
+                    Ok(conn) => {
+                        match self
+                            .apply_verified_model_at_turn_boundary(
+                                &conn,
+                                &wanted,
+                                generation,
+                                &cancel,
+                            )
+                            .await
+                        {
+                            Ok(selection) => {
+                                self.store_model_selection(selection);
+                                self.emit_meta();
+                            }
+                            Err(msg) => {
+                                self.fail_turn_for_model_preflight(turn, msg, cancel).await;
+                                return;
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        self.fail_turn_for_model_preflight(
+                            turn,
+                            format!("ACP connection failed: {e}"),
+                            cancel,
+                        )
+                        .await;
+                        return;
+                    }
+                }
+            }
+        }
+
         // Resolve skill invocations at RUN time (never enqueue time — A1).
         let (
             project,

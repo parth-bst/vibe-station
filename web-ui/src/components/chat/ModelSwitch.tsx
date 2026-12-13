@@ -29,6 +29,8 @@ interface ModelSwitchProps {
   actions?: ModelAction[];
   /** Skip the model list entirely (cursor has no fetchable model list). */
   hideModels?: boolean;
+  /** Live ACP options for this session (wins over catalog fetch when set). */
+  sessionModelIds?: string[];
   /** Icon key for the "(mode default)" row (the session's mode icon). */
   modeIconKey?: string | null;
 }
@@ -53,6 +55,7 @@ export function ModelSwitch({
   title,
   actions,
   hideModels,
+  sessionModelIds,
   modeIconKey,
 }: ModelSwitchProps) {
   const { doc } = useEventTargets();
@@ -74,7 +77,14 @@ export function ModelSwitch({
   // setLoading(true) would re-run the effect and its cleanup would cancel the very
   // fetch it just started, so the list would never arrive.
   useEffect(() => {
-    if (!open || hideModels || models.length > 0) return;
+    if (!open || hideModels) return;
+    if (sessionModelIds && sessionModelIds.length > 0) {
+      setModels(sessionModelIds);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+    if (models.length > 0) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -91,7 +101,7 @@ export function ModelSwitch({
     return () => {
       cancelled = true;
     };
-  }, [open, api, cli, models.length, hideModels]);
+  }, [open, api, cli, models.length, hideModels, sessionModelIds]);
 
   // Move focus into the menu on open so ArrowUp/ArrowDown work right away
   // (the key handler lives on the popover, so focus must be inside it).

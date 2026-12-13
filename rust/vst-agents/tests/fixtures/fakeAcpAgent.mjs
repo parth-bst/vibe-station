@@ -69,6 +69,12 @@
 //   FAKE_ACP_MODE=model_options — session/new AND session/load results carry a
 //     `category: "model"` select in `configOptions` (ids m-a, m-b; currentValue
 //     m-b) so a test can assert both calls report the model list + current model.
+//   FAKE_ACP_MODE=cursor_model_gate — Cursor-like model + fast selects; applies
+//     session/set_config_option and returns updated configOptions.
+//   FAKE_ACP_MODE=cursor_config_coerce_fast — set_config fast=true succeeds but
+//     readback stays fast=false (Composer Fast On coercion).
+//   FAKE_ACP_MODE=cursor_set_config_hang — set_config_option never responds.
+//   FAKE_ACP_MODE=cursor_refuse_model — model=composer-2.5-fast returns -32602.
 //   FAKE_ACP_MODE=replay_on_load — before answering `session/load`, send 2
 //     `session/update` agent_message_chunk notifications (modelling the adapter
 //     replaying history as part of load). The out-of-band sink is attached only
@@ -133,13 +139,35 @@ let steerCount = 0;
 let promptActive = false;
 let nextClientReqId = 1000;
 
-const modelConfigOptions = () =>
-  mode === "model_options"
-    ? [{
-        id: "model", name: "Model", category: "model", type: "select", currentValue: "m-b",
-        options: [{ value: "m-a", name: "A" }, { value: "m-b", name: "B" }],
-      }]
-    : undefined;
+let cursorSessionModel = "composer-2.5";
+let cursorSessionFast = "false";
+
+const cursorModelConfigOptions = () => [
+  {
+    id: "model", name: "Model", category: "model", type: "select", currentValue: cursorSessionModel,
+    options: [
+      { value: "composer-2.5", name: "Composer 2.5" },
+      { value: "gpt-6.2-sol-medium", name: "GPT-6.2 Sol Medium" },
+    ],
+  },
+  {
+    id: "fast", name: "Fast", type: "select", currentValue: cursorSessionFast,
+    options: [{ value: "false", name: "Off" }, { value: "true", name: "On" }],
+  },
+];
+
+const modelConfigOptions = () => {
+  if (mode === "model_options") {
+    return [{
+      id: "model", name: "Model", category: "model", type: "select", currentValue: "m-b",
+      options: [{ value: "m-a", name: "A" }, { value: "m-b", name: "B" }],
+    }];
+  }
+  if (mode === "cursor_model_gate" || mode === "cursor_config_coerce_fast" || mode === "cursor_refuse_model") {
+    return cursorModelConfigOptions();
+  }
+  return undefined;
+};
 
 function write(obj) {
   process.stdout.write(JSON.stringify(obj) + "\n");
@@ -223,6 +251,26 @@ rl.on("line", (line) => {
       }
       write({ jsonrpc: "2.0", id: msg.id, result: { configOptions: modelConfigOptions() } });
     }
+    return;
+  }
+  if (msg.method === "session/set_config_option") {
+    if (mode === "cursor_set_config_hang") {
+      return;
+    }
+    const { configId, value } = msg.params;
+    if (mode === "cursor_refuse_model" && configId === "model" && value === "composer-2.5-fast") {
+      write({ jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "invalid model" } });
+      return;
+    }
+    if (configId === "model") cursorSessionModel = value;
+    if (configId === "fast") {
+      if (mode === "cursor_config_coerce_fast" && value === "true") {
+        cursorSessionFast = "false";
+      } else {
+        cursorSessionFast = value;
+      }
+    }
+    write({ jsonrpc: "2.0", id: msg.id, result: { configOptions: cursorModelConfigOptions() } });
     return;
   }
   if (msg.method === "session/cancel") {

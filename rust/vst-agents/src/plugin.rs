@@ -729,6 +729,18 @@ pub trait AgentPlugin: Send + Sync {
         false
     }
 
+    /// When true, the JSON session runs settle → apply → verify on the ACP
+    /// connection before each turn's `session/prompt`.
+    fn requires_turn_model_gate(&self) -> bool {
+        false
+    }
+
+    /// Launch spec for Rich Chat when the session layer must reach the ACP
+    /// connection outside `run_turn` (model preflight).
+    fn acp_turn_launch_spec(&self, _cwd: &std::path::Path) -> Option<crate::acp_connection::AcpLaunchSpec> {
+        None
+    }
+
     /// Map a starter-bundle model name (e.g. `"fable"`) onto an id from this
     /// CLI's LIVE model list, or `None` if the account has no such model.
     /// Default: exact membership. A plugin whose live ids are versioned

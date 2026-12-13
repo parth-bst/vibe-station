@@ -67,6 +67,8 @@ interface ComposerProps {
   focusOnMount?: boolean;
   /** Current model for this session, shown as a live-switching dropdown in the toolbar. */
   model?: string;
+  /** Live ACP model ids for this session (Cursor Rich Chat). */
+  sessionModelIds?: string[];
   /** CLI id for the model dropdown (required to enable ModelSwitch). */
   cli?: string;
   /** Mode name — shown as the dropdown's title row. */
@@ -111,6 +113,7 @@ export function Composer({
   onVibeCommand,
   focusOnMount = true,
   model,
+  sessionModelIds,
   cli,
   modeName,
   modeIconKey,
@@ -352,6 +355,7 @@ export function Composer({
               sessionId={sessionId}
               cli={cli}
               model={model}
+              {...(sessionModelIds ? { sessionModelIds } : {})}
               {...(modeName ? { title: modeName } : {})}
               {...(modeIconKey ? { modeIconKey } : {})}
               {...(actions ? { actions } : {})}

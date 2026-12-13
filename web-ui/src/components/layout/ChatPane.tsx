@@ -1031,7 +1031,19 @@ export function ChatPane({ api, session, visible, focusOnMount = true }: ChatPan
             api={api}
             sessionId={sessionId}
             textareaRef={composerRef}
-            model={meta?.model ?? meta?.usage?.model}
+            model={
+              meta?.modelSelection?.effective?.modelId ??
+              (meta?.modelSelection?.status === "pending"
+                ? meta?.modelSelection?.requestedId
+                : undefined) ??
+              meta?.model ??
+              meta?.usage?.model
+            }
+            sessionModelIds={
+              meta?.modelSelection?.availableIds?.length
+                ? meta.modelSelection.availableIds
+                : undefined
+            }
             cli={meta?.cli}
             modeName={meta?.modeName}
             modeIconKey={iconForMode(session?.modeId ?? null)}

@@ -22,6 +22,7 @@ pub mod idle_reaper;
 pub mod lifecycle;
 pub mod meta;
 pub mod model_race;
+mod model_gate;
 pub mod out_of_band;
 pub mod pids;
 mod provider_names;
@@ -250,6 +251,10 @@ pub(super) struct State {
     /// Bumped by `set_model` whenever the requested model changes; connection
     /// setup compares it under the lock that stores the connection.
     pub(super) model_generation: u64,
+    /// Generation successfully verified on the live ACP connection.
+    pub(super) verified_model_generation: u64,
+    /// Rich Chat model apply / readback state (Cursor opt-in).
+    pub(super) model_selection: Option<vst_types::SessionModelSelection>,
     /// Wanted model of the last connection setup that ended in a final
     /// mismatch; selects the reduced retry budget while it stays wanted.
     pub(super) last_unrecovered_model: Option<String>,
@@ -527,6 +532,8 @@ impl JsonAgentSession {
             connection: None,
             connection_first_turn_pending: false,
             model_generation: 0,
+            verified_model_generation: 0,
+            model_selection: None,
             last_unrecovered_model: None,
             out_of_band_turn_id: None,
             out_of_band_last_at_ms: 0,
@@ -680,7 +687,7 @@ impl JsonAgentSession {
             scheduled_sends: None,
             scheduled_turn_ids: None,
             scheduled_failed: None,
-            model_selection: None,
+            model_selection: s.model_selection.clone(),
         }
     }
 
@@ -704,16 +711,40 @@ impl JsonAgentSession {
             // Visible immediately to an in-flight connection setup, which
             // re-reads the desired model when it finishes.
             s.session.model_override = override_model.clone();
-            s.model = requested;
+            s.model = requested.clone();
             if changed {
                 s.model_generation += 1;
-                s.connection.take()
+                if self.0.plugin.acp_model_applies_in_place() {
+                    let prev_available = s
+                        .model_selection
+                        .as_ref()
+                        .map(|m| m.available_ids.clone())
+                        .unwrap_or_default();
+                    s.model_selection = Some(vst_types::SessionModelSelection {
+                        status: "pending".into(),
+                        available_ids: prev_available,
+                        requested_id: requested.clone(),
+                        effective: s
+                            .model_selection
+                            .as_ref()
+                            .and_then(|m| m.effective.clone()),
+                        model_families: s
+                            .model_selection
+                            .as_ref()
+                            .and_then(|m| m.model_families.clone()),
+                        message: None,
+                    });
+                    None
+                } else {
+                    s.connection.take()
+                }
             } else {
                 None
             }
         };
         if let Some(conn) = conn_to_dispose {
             conn.dispose().await;
+            self.clear_model_selection_on_disconnect();
         }
         self.persist_model_override(override_model).await;
         self.emit_meta();

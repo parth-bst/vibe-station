@@ -256,6 +256,9 @@ struct Shared {
     /// otherwise reach the agent while it is still unwinding the old one, and
     /// opencode rejects that with "Session already has an active ACP prompt".
     prompt_gate: tokio::sync::Mutex<()>,
+    /// Latest `configOptions` from `session/new`, `session/load`, or
+    /// `session/set_config_option` (single writer: the actor loop).
+    config_options: Mutex<Option<Vec<SessionConfigOption>>>,
 }
 
 /// Longest a new prompt waits for a cancelled predecessor to finish unwinding
@@ -278,6 +281,7 @@ impl Shared {
             root_tag: uuid::Uuid::new_v4().to_string(),
             descendants: Mutex::new(Vec::new()),
             prompt_gate: tokio::sync::Mutex::new(()),
+            config_options: Mutex::new(None),
         }
     }
 }
@@ -398,6 +402,18 @@ impl AcpConnection {
     /// (like the out-of-band sink), not in the `Debug`-derived launch spec.
     pub fn set_fs_write_observer(&self, observer: Option<FsWriteObserver>) {
         *self.0.shared.fs_write_observer.lock().unwrap() = observer;
+    }
+
+    /// Typed configuration snapshot from the latest new/load/set response.
+    pub fn config_options_snapshot(&self) -> Option<Vec<SessionConfigOption>> {
+        self.0.shared.config_options.lock().unwrap().clone()
+    }
+
+    pub fn model_list_from_snapshot(&self) -> (Vec<String>, Option<String>) {
+        self.config_options_snapshot()
+            .as_deref()
+            .map(model_report_from_config_options)
+            .unwrap_or_default()
     }
 }
 
@@ -1100,6 +1116,7 @@ async fn command_loop(
             }
             Command::Dispose { reply } => {
                 shared.disposed.store(true, Ordering::SeqCst);
+                *shared.config_options.lock().unwrap() = None;
                 shared.active_update.lock().unwrap().take();
                 shared.open_tools.lock().unwrap().clear();
                 let _ = reply.send(());
@@ -1210,6 +1227,7 @@ async fn do_new_session(
     let session_id = response.session_id.to_string();
     *shared.session_id.lock().unwrap() = Some(session_id.clone());
     shared.open_tools.lock().unwrap().clear();
+    store_config_options(shared, &response.config_options);
     let (models, current_model) = response
         .config_options
         .as_deref()
@@ -1226,7 +1244,15 @@ async fn do_new_session(
 /// from the `category == "model"` select in a `session/new`/`session/load`
 /// response's `configOptions`. `(empty, None)` when the adapter advertises no
 /// model selector.
-fn model_report_from_config_options(
+fn store_config_options(shared: &Shared, options: &Option<Vec<SessionConfigOption>>) {
+    if let Some(opts) = options {
+        *shared.config_options.lock().unwrap() = Some(opts.clone());
+    }
+}
+
+/// Extract the model ids (grouped and ungrouped alike) and the `currentValue`
+/// from the `category == "model"` select in a config snapshot.
+pub(crate) fn model_report_from_config_options(
     options: &[SessionConfigOption],
 ) -> (Vec<String>, Option<String>) {
     for opt in options {
@@ -1267,6 +1293,7 @@ async fn do_load_session(
         .map_err(|e| AcpTransportError::SessionLoadFailed(e.to_string()))?;
     *shared.session_id.lock().unwrap() = Some(prior_session_id.to_string());
     shared.open_tools.lock().unwrap().clear();
+    store_config_options(shared, &response.config_options);
     let (models, current_model) = response
         .config_options
         .as_deref()
@@ -1543,11 +1570,12 @@ async fn do_set_config_option(
         ));
     };
     let req = SetSessionConfigOptionRequest::new(session_id, config_id.to_string(), value);
-    let _resp: SetSessionConfigOptionResponse = cx
+    let resp: SetSessionConfigOptionResponse = cx
         .send_request(req)
         .block_task()
         .await
         .map_err(|e| AcpTransportError::RequestFailed(e.to_string()))?;
+    store_config_options(shared, &Some(resp.config_options));
     Ok(())
 }
 

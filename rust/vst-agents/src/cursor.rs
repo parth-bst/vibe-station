@@ -450,6 +450,23 @@ impl AgentPlugin for CursorPlugin {
         true
     }
 
+    fn requires_turn_model_gate(&self) -> bool {
+        true
+    }
+
+    fn acp_turn_launch_spec(&self, cwd: &std::path::Path) -> Option<AcpLaunchSpec> {
+        Some(AcpLaunchSpec {
+            command: "cursor-agent".to_string(),
+            args: vec!["acp".to_string()],
+            cwd: cwd.to_path_buf(),
+            env: Default::default(),
+            initialize_timeout_ms: None,
+            prompt_timeout_ms: None,
+            reap_detached_descendants: false,
+            open_tool_idle_timeout_ms: None,
+        })
+    }
+
     fn acp_meta(&self, model: &str) -> Option<serde_json::Value> {
         let base = self.acp_base_model_id(model);
         if base.is_empty() {
