@@ -679,6 +679,16 @@ impl Clone for SessionRoutes {
     }
 }
 
+/// Model/effort options for `SessionRoutes::spawn_tty_for_agent`: one struct
+/// instead of a growing tail of `Option<&str>` params (clippy
+/// `too_many_arguments` denies more than seven). Unset means "omit the flag".
+struct TtyModelOptions<'a> {
+    model: Option<&'a str>,
+    effort: Option<&'a str>,
+    contributor_mode: Option<&'a str>,
+    context: Option<&'a str>,
+}
+
 impl SessionRoutes {
     /// Override the handoff timeout (default 120s) for testing.
     pub fn with_handoff_timeout(mut self, timeout: Duration) -> Self {
@@ -5577,11 +5587,14 @@ impl SessionRoutes {
         worktree: Option<&WorktreeRecord>,
         session: &mut SessionRecord,
         plugin: &dyn AgentPlugin,
-        model: Option<&str>,
-        effort: Option<&str>,
-        contributor_mode: Option<&str>,
-        context: Option<&str>,
+        opts: TtyModelOptions<'_>,
     ) -> Result<(), String> {
+        let TtyModelOptions {
+            model,
+            effort,
+            contributor_mode,
+            context,
+        } = opts;
         let cwd = match worktree {
             Some(w) => Paths::default()
                 .project_dir(&project.id)
@@ -5882,13 +5895,15 @@ impl SessionRoutes {
                     worktree.as_ref(),
                     &mut session,
                     &*plugin,
-                    tty_model.as_deref(),
-                    mode.effort.as_deref(),
-                    mode.contributor_mode.as_deref(),
-                    if mode.context.is_empty() {
-                        None
-                    } else {
-                        Some(&mode.context)
+                    TtyModelOptions {
+                        model: tty_model.as_deref(),
+                        effort: mode.effort.as_deref(),
+                        contributor_mode: mode.contributor_mode.as_deref(),
+                        context: if mode.context.is_empty() {
+                            None
+                        } else {
+                            Some(&mode.context)
+                        },
                     },
                 )
                 .await?;
