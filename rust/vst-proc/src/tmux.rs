@@ -60,6 +60,25 @@ pub fn exact_session(name: &str) -> String {
     format!("={name}")
 }
 
+/// Minimum tmux window size applied to every agent-session `resize-window`.
+/// A client viewport smaller than this (narrow sidebar, small phone screen)
+/// would otherwise force the window down to a size where TUIs like `muse`
+/// collapse into unreadable truncated chrome (`muse-e… · YOLO Th…`) that
+/// reads as a stuck startup message. The window stays at least this big and
+/// a smaller client shows a scrollable viewport instead. Matches tmux's own
+/// default new-session size.
+pub const MIN_WINDOW_COLS: i64 = 80;
+/// Minimum tmux window height; see [`MIN_WINDOW_COLS`].
+pub const MIN_WINDOW_ROWS: i64 = 24;
+
+/// Clamp a client-requested window size up to
+/// [`MIN_WINDOW_COLS`]×[`MIN_WINDOW_ROWS`]. Larger sizes pass through
+/// unchanged; non-positive values (a broken size report) become the minimum
+/// instead of failing `resize-window`.
+pub fn clamp_window_size(cols: i64, rows: i64) -> (i64, i64) {
+    (cols.max(MIN_WINDOW_COLS), rows.max(MIN_WINDOW_ROWS))
+}
+
 /// Window/pane-level exact target (`=name:`) for `display-message`,
 /// `capture-pane`, `send-keys`, `paste-buffer`, `resize-window`, `set-option`.
 /// These reject the bare `=name` form, so the trailing colon is mandatory.
@@ -782,6 +801,32 @@ impl Tmux {
     pub fn cancel_mode(&self, target: &str) -> Result<(), TmuxError> {
         self.run(&["send-keys", "-t", target, "-X", "cancel"])?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod clamp_window_size_tests {
+    use super::*;
+
+    #[test]
+    fn tiny_viewports_floor_to_minimum() {
+        assert_eq!(clamp_window_size(20, 5), (80, 24));
+        assert_eq!(clamp_window_size(79, 23), (80, 24));
+        assert_eq!(clamp_window_size(0, 0), (80, 24));
+        assert_eq!(clamp_window_size(-10, -3), (80, 24));
+    }
+
+    #[test]
+    fn normal_sizes_pass_through_unchanged() {
+        assert_eq!(clamp_window_size(80, 24), (80, 24));
+        assert_eq!(clamp_window_size(100, 30), (100, 30));
+        assert_eq!(clamp_window_size(200, 60), (200, 60));
+    }
+
+    #[test]
+    fn each_axis_clamps_independently() {
+        assert_eq!(clamp_window_size(40, 50), (80, 50));
+        assert_eq!(clamp_window_size(120, 10), (120, 24));
     }
 }
 
