@@ -130,6 +130,8 @@ fn build(dir: &std::path::Path, tx: broadcast::Sender<ServerEvent>) -> JsonAgent
         daemon_port: 0,
         cli: NormalizedEventProvider::Claude,
         model: None,
+        effort: None,
+        contributor_mode: None,
         mode_id: None,
         mode_name: None,
         store_handle,

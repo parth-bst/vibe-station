@@ -478,6 +478,8 @@ async fn plan_rows_are_carried_but_meta_plan_is_none_after_the_break() {
         daemon_port: 0,
         cli: NormalizedEventProvider::Claude,
         model: None,
+        effort: None,
+        contributor_mode: None,
         mode_id: None,
         mode_name: None,
         store_handle,
