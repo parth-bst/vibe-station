@@ -427,18 +427,7 @@ impl AgentPlugin for CursorPlugin {
     }
 
     fn list_models(&self) -> AsyncResult<ListModelsResult> {
-        // cursor's TS `listModels` shells out to `cursor-agent --list-models`;
-        // per this part's "no live process" rule that call is not made here,
-        // and no 04a test exercises it — return the offline failure shape.
-        Box::pin(async move {
-            ListModelsResult {
-                models: vec![],
-                error: Some(
-                    "Failed to fetch models from CLI. Check that the CLI is installed and authenticated."
-                        .to_string(),
-                ),
-            }
-        })
+        Box::pin(async move { crate::cursor_models::list_models().await })
     }
 
     fn provide_chat_id(&self, _args: CaptureArgs<'_>) -> AsyncResult<Option<String>> {

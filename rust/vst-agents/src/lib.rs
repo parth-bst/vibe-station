@@ -73,6 +73,7 @@ pub mod codex_limits;
 pub mod context;
 pub mod cursor;
 pub mod cursor_accounts;
+mod cursor_models;
 pub mod file_effects;
 pub mod home;
 pub mod json_agent_chat;

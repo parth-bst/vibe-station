@@ -804,6 +804,30 @@ pub struct ScheduledSentMeta {
     pub origin: Option<String>,
 }
 
+/// Effective model row reported by a live Rich Chat connection.
+#[skip_serializing_none]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionEffectiveModel {
+    pub id: Option<String>,
+    pub model_id: String,
+    #[serde(flatten)]
+    pub settings: crate::rest::modes::ModelSettings,
+}
+
+/// Cursor / structured-provider model apply state for an active session.
+#[skip_serializing_none]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionModelSelection {
+    pub status: String,
+    pub available_ids: Vec<String>,
+    pub requested_id: Option<String>,
+    pub effective: Option<SessionEffectiveModel>,
+    pub model_families: Option<Vec<crate::rest::modes::ModelFamily>>,
+    pub message: Option<String>,
+}
+
 /// Cross-harness session meta feeding the composer status bar.
 #[skip_serializing_none]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -846,6 +870,8 @@ pub struct SessionMeta {
     pub scheduled_turn_ids: Option<Vec<String>>,
     /// Scheduled sends that failed to deliver (retry / dismiss in the UI).
     pub scheduled_failed: Option<Vec<ScheduledFailedMeta>>,
+    /// Live connection model selection (Cursor pilot); absent for other CLIs.
+    pub model_selection: Option<SessionModelSelection>,
 }
 
 /// The `noticeSlot` sub-object of `SessionMeta`.

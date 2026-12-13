@@ -96,6 +96,53 @@ pub struct SupportedCli {
     pub install_hint: Option<DoctorHintDto>,
 }
 
+/// Where a structured model selection can be applied.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelTarget {
+    #[serde(rename = "terminal")]
+    Terminal,
+    #[serde(rename = "richChat")]
+    RichChat,
+}
+
+/// Optional structured settings carried by a full model selection id.
+#[skip_serializing_none]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelSettings {
+    pub effort: Option<String>,
+    pub fast: Option<bool>,
+}
+
+#[skip_serializing_none]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelSelectionPatch {
+    pub model_id: Option<String>,
+    #[serde(flatten)]
+    pub settings: ModelSettings,
+}
+
+#[skip_serializing_none]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelVariant {
+    pub id: String,
+    pub settings: ModelSettings,
+    pub targets: Vec<ModelTarget>,
+}
+
+#[skip_serializing_none]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelFamily {
+    pub id: String,
+    pub label: String,
+    pub default_id: Option<String>,
+    pub variants: Vec<ModelVariant>,
+}
+
 /// `GET /cli-models` response.
 #[skip_serializing_none]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -104,6 +151,9 @@ pub struct CliModels {
     pub models: Vec<String>,
     /// Present only when the fetch failed.
     pub error: Option<String>,
+    pub accepts_custom_model_id: Option<bool>,
+    pub model_targets: Option<Vec<ModelTarget>>,
+    pub model_families: Option<Vec<ModelFamily>>,
 }
 
 /// `POST /modes` request body.
