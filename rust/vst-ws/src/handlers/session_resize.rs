@@ -31,6 +31,9 @@ pub async fn handle_session_resize(conn: &WsConnection, store: &StoreHandle, msg
     let entry = conn.open_stream_entry(session_id);
 
     if session.use_tmux {
+        // Floor tiny viewports: without it a small client pane collapses the
+        // window into TUI-unreadable dimensions (see `clamp_window_size`).
+        let (cols, rows) = vst_proc::tmux::clamp_window_size(cols, rows);
         if let Some(entry) = entry {
             entry
                 .stream
