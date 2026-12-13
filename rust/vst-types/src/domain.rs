@@ -48,6 +48,7 @@ pub enum CliId {
     Codex,
     Pi,
     Omp,
+    Muse,
 }
 
 impl CliId {
@@ -60,6 +61,7 @@ impl CliId {
             CliId::Codex => "codex",
             CliId::Pi => "pi",
             CliId::Omp => "omp",
+            CliId::Muse => "muse",
         }
     }
 }
@@ -94,6 +96,7 @@ impl std::str::FromStr for CliId {
             "codex" => Ok(CliId::Codex),
             "pi" => Ok(CliId::Pi),
             "omp" => Ok(CliId::Omp),
+            "muse" => Ok(CliId::Muse),
             _ => Err(ParseCliIdError),
         }
     }
@@ -251,6 +254,7 @@ pub enum NormalizedEventProvider {
     Codex,
     Pi,
     Omp,
+    Muse,
 }
 
 /// Provider-agnostic chat event kind.

@@ -164,8 +164,11 @@ impl TmuxOutputStream {
     /// Uses `tokio::process` (not `std::process`) so waiting on the tmux
     /// subprocess parks the task instead of pinning a tokio worker thread —
     /// see [`SessionStream::resize`]. Awaited by the caller, so successive
-    /// resizes apply in the order they were issued.
+    /// resizes apply in the order they were issued. The size is floored at
+    /// `clamp_window_size` so a tiny client viewport cannot collapse the
+    /// window into TUI-unreadable dimensions.
     async fn force_window_size(&self, cols: i64, rows: i64) {
+        let (cols, rows) = vst_proc::tmux::clamp_window_size(cols, rows);
         let _ = self
             .run_async(&[
                 "resize-window",
@@ -209,6 +212,10 @@ impl SessionStream for TmuxOutputStream {
         // and take the rest of the chain down with them.
         let name = vst_proc::tmux::exact_pane(&self.inner.tmux_name);
         let session_name = vst_proc::tmux::exact_session(&self.inner.tmux_name);
+        // Floor the size before the attach preflight: the first client to
+        // attach is often a small pane, and without the floor the window
+        // would start collapsed (see `clamp_window_size`).
+        let (cols, rows) = vst_proc::tmux::clamp_window_size(cols, rows);
         let cols_s = cols.to_string();
         let rows_s = rows.to_string();
         let preflight: Vec<&str> = vec![

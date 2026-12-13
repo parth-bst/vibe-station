@@ -679,6 +679,16 @@ impl Clone for SessionRoutes {
     }
 }
 
+/// Model/effort options for `SessionRoutes::spawn_tty_for_agent`: one struct
+/// instead of a growing tail of `Option<&str>` params (clippy
+/// `too_many_arguments` denies more than seven). Unset means "omit the flag".
+struct TtyModelOptions<'a> {
+    model: Option<&'a str>,
+    effort: Option<&'a str>,
+    contributor_mode: Option<&'a str>,
+    context: Option<&'a str>,
+}
+
 impl SessionRoutes {
     /// Override the handoff timeout (default 120s) for testing.
     pub fn with_handoff_timeout(mut self, timeout: Duration) -> Self {
@@ -1725,6 +1735,8 @@ impl SessionRoutes {
             system_prompt: built.system_prompt,
             task_prompt: built.task_prompt,
             model: mode.model,
+            effort: mode.effort,
+            contributor_mode: mode.contributor_mode,
             tmux: &self.tmux,
             direct_ptys: &self.direct_ptys,
             accounts: self.accounts_port(),
@@ -1755,6 +1767,8 @@ impl SessionRoutes {
             system_prompt: built.system_prompt,
             task_prompt: built.task_prompt,
             model: mode.model,
+            effort: mode.effort,
+            contributor_mode: mode.contributor_mode,
             tmux: &self.tmux,
             direct_ptys: &self.direct_ptys,
             accounts: self.accounts_port(),
@@ -3401,6 +3415,8 @@ impl SessionRoutes {
                 session: session.clone(),
                 daemon_port: self.daemon_port,
                 model: model.map(str::to_string),
+                effort: mode.effort.clone(),
+                contributor_mode: mode.contributor_mode.clone(),
                 account_dir: None,
             };
             // The account is applied BEFORE the restore command is built: the
@@ -3522,6 +3538,8 @@ impl SessionRoutes {
                         system_prompt: built.system_prompt,
                         task_prompt: built.task_prompt,
                         model: model.map(str::to_string),
+                        effort: mode.effort.clone(),
+                        contributor_mode: mode.contributor_mode.clone(),
                         tmux: &self.tmux,
                         direct_ptys: &self.direct_ptys,
                         accounts: self.accounts_port(),
@@ -3546,6 +3564,8 @@ impl SessionRoutes {
                         system_prompt: built.system_prompt,
                         task_prompt: built.task_prompt,
                         model: model.map(str::to_string),
+                        effort: mode.effort.clone(),
+                        contributor_mode: mode.contributor_mode.clone(),
                         tmux: &self.tmux,
                         direct_ptys: &self.direct_ptys,
                         accounts: self.accounts_port(),
@@ -3580,6 +3600,8 @@ impl SessionRoutes {
             context: String::new(),
             created_at: now_iso(),
             model: None,
+            effort: None,
+            contributor_mode: None,
             icon: None,
         };
         if let Some(live) = self.json_registry.get(&session.id) {
@@ -5557,9 +5579,14 @@ impl SessionRoutes {
         worktree: Option<&WorktreeRecord>,
         session: &mut SessionRecord,
         plugin: &dyn AgentPlugin,
-        model: Option<&str>,
-        context: Option<&str>,
+        opts: TtyModelOptions<'_>,
     ) -> Result<(), String> {
+        let TtyModelOptions {
+            model,
+            effort,
+            contributor_mode,
+            context,
+        } = opts;
         let cwd = match worktree {
             Some(w) => Paths::default()
                 .project_dir(&project.id)
@@ -5580,6 +5607,8 @@ impl SessionRoutes {
             session: session.clone(),
             daemon_port: self.daemon_port,
             model: model.map(str::to_string),
+            effort: effort.map(str::to_string),
+            contributor_mode: contributor_mode.map(str::to_string),
             account_dir: None,
         };
         // Account first (Decision 3/6): the restore command and the chat-id
@@ -5670,6 +5699,8 @@ impl SessionRoutes {
                 system_prompt: built.system_prompt,
                 task_prompt: built.task_prompt,
                 model: model.map(str::to_string),
+                effort: effort.map(str::to_string),
+                contributor_mode: contributor_mode.map(str::to_string),
                 tmux: &self.tmux,
                 direct_ptys: &self.direct_ptys,
                 accounts: self.accounts_port(),
@@ -5858,11 +5889,15 @@ impl SessionRoutes {
                     worktree.as_ref(),
                     &mut session,
                     &*plugin,
-                    tty_model.as_deref(),
-                    if mode.context.is_empty() {
-                        None
-                    } else {
-                        Some(&mode.context)
+                    TtyModelOptions {
+                        model: tty_model.as_deref(),
+                        effort: mode.effort.as_deref(),
+                        contributor_mode: mode.contributor_mode.as_deref(),
+                        context: if mode.context.is_empty() {
+                            None
+                        } else {
+                            Some(&mode.context)
+                        },
                     },
                 )
                 .await?;
@@ -6959,6 +6994,10 @@ pub struct SpawnSessionOpts<'a> {
     pub system_prompt: String,
     pub task_prompt: Option<String>,
     pub model: Option<String>,
+    /// Per-mode reasoning-effort tier (`None` = flag omitted, CLI default).
+    pub effort: Option<String>,
+    /// Per-mode contributor mode (`None` = flag omitted, CLI default).
+    pub contributor_mode: Option<String>,
     pub tmux: &'a Tmux,
     pub direct_ptys: &'a std::sync::RwLock<HashMap<String, PtyHandle>>,
     /// The accounts registry (`None` = the System login, e.g. in tests). The
@@ -7009,6 +7048,8 @@ pub async fn spawn_session(opts: &SpawnSessionOpts<'_>) -> Result<Option<String>
         session: opts.session.clone(),
         daemon_port: opts.daemon_port,
         model: opts.model.clone(),
+        effort: opts.effort.clone(),
+        contributor_mode: opts.contributor_mode.clone(),
         account_dir: None,
     };
 
@@ -7503,7 +7544,7 @@ fn cli_name(cli: vst_types::CliId) -> &'static str {
 }
 
 /// Map a live JSON agent's `NormalizedEventProvider` back to a `CliId` for the
-/// resume mode-fallback (the two enums share the same six variants).
+/// resume mode-fallback (the two enums share the same eight variants).
 fn provider_to_cli(p: NormalizedEventProvider) -> CliId {
     match p {
         NormalizedEventProvider::Claude => CliId::Claude,
@@ -7513,6 +7554,7 @@ fn provider_to_cli(p: NormalizedEventProvider) -> CliId {
         NormalizedEventProvider::Codex => CliId::Codex,
         NormalizedEventProvider::Pi => CliId::Pi,
         NormalizedEventProvider::Omp => CliId::Omp,
+        NormalizedEventProvider::Muse => CliId::Muse,
     }
 }
 

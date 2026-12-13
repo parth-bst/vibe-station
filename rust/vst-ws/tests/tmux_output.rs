@@ -33,12 +33,16 @@ fn tmux_available() -> bool {
 /// take this one down with it.
 const RESIZE_SOCK: &str = "vst-ws-resize-sock";
 
-/// `#{window_width}x#{window_height}` for a tmux window on the resize socket.
-fn window_size(name: &str) -> String {
+/// Own socket for the floor test, so it cannot race the resize test's
+/// `kill_server` while running in parallel.
+const TINY_SOCK: &str = "vst-ws-tiny-resize-sock";
+
+/// `#{window_width}x#{window_height}` for a tmux window on the given socket.
+fn window_size_on(sock: &str, name: &str) -> String {
     let out = std::process::Command::new("tmux")
         .args([
             "-L",
-            RESIZE_SOCK,
+            sock,
             "display-message",
             "-p",
             "-t",
@@ -48,6 +52,11 @@ fn window_size(name: &str) -> String {
         .output()
         .expect("tmux display-message");
     String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// `#{window_width}x#{window_height}` for a tmux window on the resize socket.
+fn window_size(name: &str) -> String {
+    window_size_on(RESIZE_SOCK, name)
 }
 
 /// `SessionStream::resize` is `async` (item 7: it shells out to `tmux
@@ -99,6 +108,54 @@ async fn rapid_resizes_apply_in_order_and_last_one_wins() {
 
     // And the final state after the burst is the last requested size.
     assert_eq!(window_size(name), "133x37");
+
+    SessionStream::detach(stream.as_ref(), "sub1")
+        .await
+        .expect("detach");
+    tmux.kill_session(name);
+    tmux.kill_server();
+}
+
+/// A tiny client viewport (narrow sidebar, phone screen) must not collapse
+/// the window: the size floors at 80x24 so TUIs keep legible chrome instead
+/// of degrading into truncated fragments that read as a stuck startup.
+#[tokio::test]
+#[ignore = "requires a real tmux binary; run with --ignored"]
+async fn tiny_resize_is_floored_to_minimum() {
+    if !tmux_available() {
+        eprintln!("tmux not available; skipping");
+        return;
+    }
+    let tmux = Tmux::with_socket(TINY_SOCK);
+    tmux.kill_server();
+    let name = "vst-ws-tiny-resize-test";
+    tmux.new_session(&NewSessionOptions {
+        name: name.to_string(),
+        cwd: None,
+        env: Default::default(),
+        command: Some(vec![
+            "sh".to_string(),
+            "-c".to_string(),
+            "sleep 30".to_string(),
+        ]),
+        remain_on_exit: false,
+    })
+    .expect("new-session should succeed");
+
+    let stream = Arc::new(TmuxOutputStream::new(
+        name.to_string(),
+        Some(TINY_SOCK.to_string()),
+    ));
+    SessionStream::attach(stream.as_ref(), 100, 30, "sub1")
+        .await
+        .expect("attach");
+
+    SessionStream::resize(stream.as_ref(), 20, 5, Some("sub1")).await;
+    assert_eq!(
+        window_size_on(TINY_SOCK, name),
+        "80x24",
+        "tiny resize must floor at the minimum, not collapse the window"
+    );
 
     SessionStream::detach(stream.as_ref(), "sub1")
         .await

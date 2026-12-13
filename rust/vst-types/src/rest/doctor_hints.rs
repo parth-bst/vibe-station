@@ -46,6 +46,7 @@ const OPENCODE_WINDOWS: &str = "curl -fsSL https://opencode.ai/install | bash  (
 const GH_LINUX_APT: &str = "sudo mkdir -p -m 755 /etc/apt/keyrings \\\n&& wget -qO- https://cli.github.com/packages/githubcli-archive-keyring.gpg \\\n | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg >/dev/null \\\n&& echo \"deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main\" \\\n | sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null \\\n&& sudo apt update && sudo apt install gh -y";
 
 const AGY_TEXT: &str = "Install the agy CLI itself — see AGENTS.md or docs/RICH-CHAT-ACP.md";
+const MUSE_TEXT: &str = "Install the muse CLI itself — Meta-internal distribution, no public installer; see docs/PLUGINS.md";
 
 static TMUX: HintSpec = HintSpec {
     why: "Required. Every agent runs inside a tmux session.",
@@ -152,6 +153,13 @@ static PLUGIN_OMP: HintSpec = HintSpec {
     action: None,
     fallback_text: None,
 };
+static PLUGIN_MUSE: HintSpec = HintSpec {
+    why: "Optional agent CLI (Muse Code, subscription login).",
+    commands: &[],
+    docs_url: None,
+    action: None,
+    fallback_text: Some(MUSE_TEXT),
+};
 static OMP_BUN: HintSpec = HintSpec {
     why: "The installed `omp` is a bun script, but `bun` is not on the daemon PATH, so omp sessions will fail to start.",
     commands: &[
@@ -243,6 +251,7 @@ pub fn hint_spec(check_name: &str) -> Option<&'static HintSpec> {
         "codex-acp" => &CODEX_ACP,
         "plugin-pi" => &PLUGIN_PI,
         "plugin-omp" => &PLUGIN_OMP,
+        "plugin-muse" => &PLUGIN_MUSE,
         "omp-bun" => &OMP_BUN,
         "cloudflared" => &CLOUDFLARED,
         "tailscale" => &TAILSCALE,
@@ -389,6 +398,7 @@ mod tests {
         "codex-acp",
         "plugin-pi",
         "plugin-omp",
+        "plugin-muse",
         "omp-bun",
         "cloudflared",
         "tailscale",
