@@ -6,7 +6,7 @@ subfeatures:
   - id: root
     origin: planned
     mode: implementing
-    last_completed: "4.T4"
+    last_completed: "5.T5"
     awaiting_phase: null
     awaiting_artifact: null
     impl_turn: {phase: 5, of: 5}

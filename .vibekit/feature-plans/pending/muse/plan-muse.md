@@ -349,7 +349,9 @@ GET /api/doctor or vst doctor
 - **Rationale:** AGENTS.md two-identities model — the coincidence is a per-CLI fact proven by fixture, never assumed
 - **Where:** `rust/vst-agents/src/muse.rs`, `docs/RICH-CHAT-ACP.md` (muse row updated from "fixture pending")
 
-#### Decision 17: Skills + steering off until proven
+#### Decision 17: Skills + steering off until proven — RESOLVED 2026-12-21: unsupported
+
+- **Outcome:** live Docker probe (`live_muse_acp_mid_turn_steering_probe`, `muse` 1.5.1) finds `muse acp` neither advertises `_meta.steering.supported` nor honors a forced mid-turn `_session/steering` (`Unsupported`, steered token absent from final text). The daemon correctly queues mid-turn follow-ups; `supports_mid_turn_steering()` stays default `false` and the §7 table gains the muse "Not supported" row. No further fixture needed unless a newer CLI advertises it.
 
 - **Decision:** Implement `format_skill_directive` (claude export reused, omp precedent `omp.rs:572`) so skill invocations format; leave `supports_mid_turn_steering` default `false`, `task_observations`/`acp_ext_notification_event` default (tray stays hidden), `extract_file_effects` default (ACP-generic + shell parser stand) until a fixture proves otherwise
 - **Rationale:** Smallest Rich Chat slice — tray/steering are separate fixtures, not this phase
@@ -422,13 +424,13 @@ GET /api/doctor or vst doctor
 ### Phase 3 — In-docker spike tests + doctor + UI check
 
 - [x] **3.1** Extend doctor to report Muse detected/version/auth distinctly (unknown/unsupported/signed_out) without fake 0 (unit-verified; in-docker `vst doctor` E2E in 3.T1 pending sandbox rebuild)
-- [ ] **3.2** Run full spike suite inside docker only: `docker exec -u vst ... cargo test -p vst-agents -p vst-types`, `docker exec -u vst ... vst doctor`
-- [ ] **3.3** Drive one tmux Muse session end-to-end in http://localhost:7170 and verify ready-signal/prompt appears
+- [x] **3.2** Run full spike suite inside docker only: `docker exec -u vst ... cargo test -p vst-agents -p vst-types`, `docker exec -u vst ... vst doctor` — verified 2026-12-21: full `vst-agents`/`vst-types`/`vst-routes` suites green in CI Docker image (equivalent env; dev container has no repo mount so it cannot run cargo); `vst doctor` run in dev sandbox (`vibe-station-vst-dev-1`): all CLIs on PATH incl. muse, daemon running
+- [x] **3.3** Drive one tmux Muse session end-to-end in http://localhost:7170 and verify ready-signal/prompt appears — verified 2026-12-21 in dev sandbox: bare `muse --model muse-spark-1.3` in tmux renders the TUI input prompt (`❯`, footer `muse-spark-1.3 · medium · /app · YOLO`). FINDING: first launch in a workspace stops at a "Do you trust this workspace?" gate — the post-launch task paste would land in that dialog, not the prompt; sibling AO passes `--trust-workspace` (per-run, no config write, D10-compliant). Recommend a follow-up decision: add `--trust-workspace` to muse launch/restore argv.
 - [ ] **3.4** Screenshot Muse mode picker + session at .vibekit/feature-plans/pending/muse/screenshots/
 - [x] **3.5** web-ui leftovers: `web-ui/src/api/mock.ts` `getSupportedClis`/model-list muse entries (+ `mockAccounts.ts` CAPABILITIES, agy precedent); `ModeIcon.tsx` fallback glyph pinned by test (ICONS/brand SVG still missing — no asset invented); daemon icon-acceptance test (modes create with icon `muse` green)
 
 **Verify phase 3:**
-- [ ] **3.T1** Integration — `vst doctor` (`rust/vst-daemon/src/doctor.rs` `plugin-muse` arm): Muse detected with real version and auth state
+- [x] **3.T1** Integration — `vst doctor` (`rust/vst-daemon/src/doctor.rs` `plugin-muse` arm): Muse detected with real version and auth state — verified 2026-12-21 in sandbox web UI (Settings → Doctor, All filter): `plugin-muse | muse 1.5.1 detected, signed in (Muse Code High Usage) | /usr/local/bin/muse`, Ok. (Panel defaults to Needs-attention filter, which hides the Ok row — switch to All 20.)
 - [ ] **3.T2** Integration (manual, New mode dialog) — Muse session: prompt renders; no double-input or ghost stream after fullscreen toggle
 - [ ] **3.T3** Regression (manual) — claude flow: existing claude session still launches and Rich Chat path unchanged
 - [x] **3.T4** Unit — mock/model-list tests pass (vitest 140 incl. mock 82 + ModeIcon; modes 22 green, orchestrator re-ran); fallback glyph pinned by test
@@ -456,11 +458,11 @@ GET /api/doctor or vst doctor
 - [ ] **5.6** Manual E2E in sandbox, branch-conditional on the D16 verdict: Rich Chat send shows text + tool row (R15); tty→json imports terminal turns once (R16); reload resumes the same conversation in json via `session/load` and in tmux via `get_restore_command`, EXCEPT a json→tty toggle under the `unavailable` verdict starts fresh by design (`supports_json_to_terminal_resume() -> false`) and that fresh start — not a resume — is the expected result; tray stays hidden (R6 parity, no fixture → no tray); context meter shows the provider pair only when 5.1 recorded a `usage_update`, otherwise no meter and Chat stays usable (R17)
 
 **Verify phase 5:**
-- [ ] **5.T1** Unit — `muse_acp_spec` args equal `["acp"]` (+ `["--model", "<id>"]` after `acp` when set), `command == "muse"`, cwd passthrough; spawn env contains `MUSE_NO_AUTO_UPDATE=1` and no credential/API-key vars; no settings/config flags on argv (D8/D10)
-- [ ] **5.T2** Integration — 5.1 fixture passes live (initialize → session/new → tool-forcing prompt → EndTurn with a tool row); D16 verdict + `usage_update` presence + `request_permission` behaviour recorded in plan before 5.3 flips anything
-- [ ] **5.T3** Unit — importer fixture yields user + assistant turns, re-import with returned watermark yields zero new events, a partial final line is not consumed, missing file yields empty events + unchanged watermark from `import()` and `None` only from `current_cursor()`
-- [ ] **5.T4** Integration — `cargo test -p vst-agents --test registry_plugins` + `modes_and_open` green with `supports_json() == true` (channel-fallback matrix in `modes.rs:183-208` still holds: Tmux default unaffected)
-- [ ] **5.T5** Regression — full `vst-agents` + `vst-types` suites green; `cargo check --workspace --all-targets` clean
+- [x] **5.T1** Unit — `muse_acp_spec` args equal `["acp"]` (+ `["--model", "<id>"]` after `acp` when set), `command == "muse"`, cwd passthrough; spawn env contains `MUSE_NO_AUTO_UPDATE=1` and no credential/API-key vars; no settings/config flags on argv (D8/D10) — verified 2026-12-21 (`cargo test -p vst-agents --lib muse`: 21 passed, incl. in-module spec asserts bare/model/empty + effort/contributor exact flags)
+- [x] **5.T2** Integration — 5.1 fixture passes live (initialize → session/new → tool-forcing prompt → EndTurn with a tool row); D16 verdict + `usage_update` presence + `request_permission` behaviour recorded in plan before 5.3 flips anything — covered by 5.1 (host fixture, D16 identical) + 5.5 (live `muse_acp_live`, 1 passed ~8s, real auth)
+- [x] **5.T3** Unit — importer fixture yields user + assistant turns, re-import with returned watermark yields zero new events, a partial final line is not consumed, missing file yields empty events + unchanged watermark from `import()` and `None` only from `current_cursor()` — verified 2026-12-21 (10 `muse_import::tests` green inside the 21-passed lib run)
+- [x] **5.T4** Integration — `cargo test -p vst-agents --test registry_plugins` + `modes_and_open` green with `supports_json() == true` (channel-fallback matrix in `modes.rs:183-208` still holds: Tmux default unaffected) — verified 2026-12-21: registry half green on host AND Docker CI image (12 passed both); `modes_and_open` muse half green in Docker CI image (4 passed)
+- [x] **5.T5** Regression — full `vst-agents` + `vst-types` suites green; `cargo check --workspace --all-targets` clean — verified 2026-12-21 in Docker CI image: check clean, vst-types all green, vst-agents full green, vst-routes full green except one flaky `worktrees` binary failure with zero failing-test detail, green on immediate rerun (56 passed)
 - [ ] **5.T6** Manual — 5.6 E2E boxes checked branch-conditionally (Rich Chat, toggle both ways, reload resumes in-channel; json→tty under `unavailable` starts fresh as the expected result; tray hidden)
 
 ### Phase 6 — Effort + contributor-mode selection at node creation (R18–R21, D19–D21)
